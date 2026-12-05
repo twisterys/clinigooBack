@@ -6,6 +6,7 @@ use App\Enums\DocumentVerificationStatus;
 use App\Enums\HealthcareProfession;
 use App\Enums\ProfessionalHistoryAction;
 use App\Enums\ProfessionalStatus;
+use App\Mail\ProfessionalDocumentReviewedMail;
 use App\Models\Profession;
 use App\Models\ProfessionalDecisionHistory;
 use App\Models\ProfessionalDocument;
@@ -17,6 +18,8 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -383,16 +386,34 @@ class ProfessionalProfileService
     ): ProfessionalDocument {
         $professionDocument = ProfessionDocument::findOrFail($professionDocumentId);
 
+        if ($file->getSize() === 0) {
+            throw ValidationException::withMessages([
+                'file' => ["Le fichier « {$file->getClientOriginalName()} » est vide (0 octet). Veuillez sélectionner un document valide."],
+            ]);
+        }
+
         // Check file extension against allowed formats
         $extension = strtolower($file->getClientOriginalExtension());
-        if (! $professionDocument->isFormatAllowed($extension)) {
-            $allowed = implode(', ', $professionDocument->formats ?? ['pdf', 'jpg', 'jpeg', 'png']);
+        if ($extension === '') {
+            $allowed = implode(', ', array_map('strtoupper', $professionDocument->formats ?? ['pdf', 'jpg', 'jpeg', 'png']));
             throw ValidationException::withMessages([
-                'file' => ["Le format de fichier '.{$extension}' n'est pas autorisé pour ce document. Formats acceptés : {$allowed}."],
+                'file' => ["Le fichier ne comporte pas d'extension reconnue. Formats acceptés pour « {$professionDocument->name} » : {$allowed}."],
+            ]);
+        }
+
+        if (! $professionDocument->isFormatAllowed($extension)) {
+            $allowed = implode(', ', array_map('strtoupper', $professionDocument->formats ?? ['pdf', 'jpg', 'jpeg', 'png']));
+            throw ValidationException::withMessages([
+                'file' => ["Le format '.{$extension}' n'est pas autorisé pour « {$professionDocument->name} ». Formats acceptés : {$allowed}."],
             ]);
         }
 
         $path = $file->store("professional_documents/{$profile->id}", 'public');
+        if ($path === false) {
+            throw ValidationException::withMessages([
+                'file' => ['Impossible d\'enregistrer le fichier sur le serveur. Veuillez réessayer dans quelques instants.'],
+            ]);
+        }
 
         /** @var ProfessionalDocument|null $existing */
         $existing = $profile->documents()->where('profession_document_id', $professionDocumentId)->first();
@@ -589,7 +610,32 @@ class ProfessionalProfileService
             ]);
         }
 
-        return $document->fresh();
+        $freshDoc = $document->fresh(['professionDocument']);
+
+        $user = $profile->user;
+        if ($user && ! empty($user->email)) {
+            try {
+                Mail::to($user->email)->queue(
+                    new ProfessionalDocumentReviewedMail(
+                        $user,
+                        $profile,
+                        $freshDoc,
+                        $decision,
+                        $decision === 'reject' ? $reason : null,
+                        $decision === 'reject' ? $allowReupload : false,
+                    )
+                );
+            } catch (\Throwable $e) {
+                Log::warning('Failed to queue professional document review email', [
+                    'professional_profile_id' => $profile->id,
+                    'document_id' => $document->id,
+                    'decision' => $decision,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return $freshDoc;
     }
 
     /**
