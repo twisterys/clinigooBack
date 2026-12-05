@@ -48,6 +48,7 @@ class AuthController extends Controller
             'phone' => ['nullable', 'string'],
             'city' => ['nullable', 'string'],
             'profile_email' => ['nullable', 'email'],
+            'target' => ['nullable', 'string'],
 
             // Professional Profile fields
             'id_number' => ['nullable', 'string'],
@@ -124,6 +125,19 @@ class AuthController extends Controller
                 'phone' => $validated['phone'] ?? null,
                 'email' => $validated['profile_email'] ?? $validated['email'],
             ]);
+
+            $target = strtolower(trim((string) ($validated['target'] ?? $validated['account_target'] ?? '')));
+            if ($target === 'myself') {
+                $user->beneficiaries()->create([
+                    'first_name' => $firstName ?? '',
+                    'last_name' => $lastName ?? '',
+                    'relationship' => 'self',
+                    'gender' => $sexe,
+                    'date_of_birth' => $birthday,
+                    'phone' => $validated['phone'] ?? null,
+                    'is_default' => true,
+                ]);
+            }
         } elseif ($user->isProfessional()) {
             $proId = $validated['id_number'] ?? $validated['ID'] ?? $validated['professional_id'] ?? null;
             /** @var ProfessionalProfile $proProfile */
@@ -222,7 +236,12 @@ class AuthController extends Controller
         $user = Auth::guard('api')->user();
 
         if ($user) {
-            $user->loadMissing(['patientProfile', 'professionalProfile.profession', 'professionalProfile.services']);
+            $user->loadMissing([
+                'patientProfile',
+                'professionalProfile.profession',
+                'professionalProfile.subscriptionPlan',
+                'professionalProfile.services',
+            ]);
             $user->setAttribute('email_verified', (bool) $user->hasVerifiedEmail());
         }
 
