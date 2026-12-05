@@ -29,6 +29,7 @@ class CareRequest extends Model
         'beneficiary_id',
         'service_id',
         'address_id',
+        'assigned_professional_id',
         'urgent',
         'date',
         'time',
@@ -41,6 +42,8 @@ class CareRequest extends Model
         // 'certified',
         // 'free_mobility',
         'status',
+        'agreed_price',
+        'assigned_at',
         'address_label',
         'address_line',
         'city',
@@ -63,9 +66,12 @@ class CareRequest extends Model
             'beneficiary_id' => 'integer',
             'service_id' => 'integer',
             'address_id' => 'integer',
+            'assigned_professional_id' => 'integer',
             'urgent' => 'boolean',
             'date' => 'date:Y-m-d',
             'scheduled_at' => 'datetime',
+            'agreed_price' => 'float',
+            'assigned_at' => 'datetime',
             // 'duration_hours' => 'float',
             // 'perimeter' => 'integer',
             'evaluation' => 'float',
@@ -100,5 +106,15 @@ class CareRequest extends Model
     public function documents(): HasMany
     {
         return $this->hasMany(CareRequestDocument::class);
+    }
+
+    public function assignedProfessional(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_professional_id');
+    }
+
+    public function offers(): HasMany
+    {
+        return $this->hasMany(CareRequestOffer::class)->orderByDesc('created_at');
     }
 }

@@ -1,12 +1,14 @@
 <?php
 
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
+use App\Http\Controllers\Admin\CareRequestController as AdminCareRequestController;
 use App\Http\Controllers\Admin\CityController as AdminCityController;
 use App\Http\Controllers\Admin\PatientController as AdminPatientController;
 use App\Http\Controllers\Admin\ProfessionalController as AdminProfessionalController;
 use App\Http\Controllers\Admin\ProfessionController as AdminProfessionController;
 use App\Http\Controllers\Admin\ProfessionDocumentController as AdminProfessionDocumentController;
 use App\Http\Controllers\Admin\ServiceController as AdminServiceController;
+use App\Http\Controllers\Admin\SubscriptionPlanController as AdminSubscriptionPlanController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CityController;
 use App\Http\Controllers\Api\Client\AddressController;
@@ -15,6 +17,7 @@ use App\Http\Controllers\Api\Client\CareRequestController;
 use App\Http\Controllers\Api\Client\ProfessionController as ClientProfessionController;
 use App\Http\Controllers\Api\Client\ProfessionDocumentController as ClientProfessionDocumentController;
 use App\Http\Controllers\Api\Client\ServiceController as ClientServiceController;
+use App\Http\Controllers\Api\ProfessionalCareRequestController;
 use App\Http\Controllers\Api\ProfessionalController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -77,6 +80,14 @@ Route::group([
     Route::post('documents', [ProfessionalController::class, 'uploadDocument']);
     Route::get('documents/{document}/download', [ProfessionalController::class, 'downloadDocument']);
     Route::post('submit', [ProfessionalController::class, 'submit']);
+    Route::post('subscribe', [ProfessionalController::class, 'subscribe']);
+
+    // Professional Dashboard & Care Requests (Ping-pong negotiation)
+    Route::get('dashboard', [ProfessionalCareRequestController::class, 'dashboard']);
+    Route::get('care-requests', [ProfessionalCareRequestController::class, 'index']);
+    Route::get('care-requests/{careRequest}', [ProfessionalCareRequestController::class, 'show']);
+    Route::post('care-requests/{careRequest}/accept', [ProfessionalCareRequestController::class, 'accept']);
+    Route::post('care-requests/{careRequest}/offers', [ProfessionalCareRequestController::class, 'makeOffer']);
 });
 
 // Admin Professional Management Routes
@@ -145,7 +156,25 @@ Route::group([
     Route::post('cities', [AdminCityController::class, 'store']);
     Route::match(['put', 'patch'], 'cities/{city}', [AdminCityController::class, 'update']);
     Route::delete('cities/{city}', [AdminCityController::class, 'destroy']);
+
+    // Subscription Plans (Plans d'abonnement professionnels)
+    Route::get('subscription-plans', [AdminSubscriptionPlanController::class, 'index']);
+    Route::post('subscription-plans', [AdminSubscriptionPlanController::class, 'store']);
+    Route::get('subscription-plans/{subscriptionPlan}', [AdminSubscriptionPlanController::class, 'show']);
+    Route::match(['put', 'patch'], 'subscription-plans/{subscriptionPlan}', [AdminSubscriptionPlanController::class, 'update']);
+    Route::delete('subscription-plans/{subscriptionPlan}', [AdminSubscriptionPlanController::class, 'destroy']);
+
+    // Care Requests (Demandes de soins)
+    Route::get('care-requests', [AdminCareRequestController::class, 'index']);
+    Route::get('care-requests/status-counts', [AdminCareRequestController::class, 'statusCounts']);
+    Route::get('care-requests/{id}', [AdminCareRequestController::class, 'show']);
+    Route::put('care-requests/{id}/status', [AdminCareRequestController::class, 'updateStatus']);
+    Route::delete('care-requests/{id}', [AdminCareRequestController::class, 'destroy']);
 });
+
+// Public Subscription Plans
+Route::get('subscription-plans', [AdminSubscriptionPlanController::class, 'publicIndex']);
+Route::get('public/subscription-plans', [AdminSubscriptionPlanController::class, 'publicIndex']);
 
 // Public Professions & Documents Routes
 Route::get('professions', [ClientProfessionController::class, 'index']);
@@ -171,6 +200,8 @@ Route::middleware('auth:api')->group(function () {
     Route::apiResource('addresses', AddressController::class);
     Route::apiResource('beneficiaries', BeneficiaryController::class);
     Route::apiResource('care-requests', CareRequestController::class)->except('destroy');
+    Route::post('care-requests/{careRequest}/offers/{offer}/accept', [CareRequestController::class, 'acceptOffer']);
+    Route::post('care-requests/{careRequest}/offers/{offer}/refuse', [CareRequestController::class, 'refuseOffer']);
 
     Route::get('user', function (Request $request) {
         return $request->user();
