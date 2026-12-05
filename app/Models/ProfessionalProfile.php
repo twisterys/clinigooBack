@@ -56,6 +56,10 @@ class ProfessionalProfile extends Model
     protected $fillable = [
         'user_id',
         'profession_id',
+        'subscription_plan_id',
+        'subscription_duration',
+        'subscription_started_at',
+        'subscription_expires_at',
         'first_name',
         'last_name',
         'sexe',
@@ -281,6 +285,14 @@ class ProfessionalProfile extends Model
     public function isPending(): bool
     {
         return $this->status === ProfessionalStatus::Pending;
+    }
+
+    /**
+     * @return BelongsTo<SubscriptionPlan, $this>
+     */
+    public function subscriptionPlan(): BelongsTo
+    {
+        return $this->belongsTo(SubscriptionPlan::class, 'subscription_plan_id');
     }
 
     public function isDraft(): bool

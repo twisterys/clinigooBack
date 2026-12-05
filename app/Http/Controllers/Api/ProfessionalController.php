@@ -12,6 +12,7 @@ use App\Mail\ProfessionalRegisteredMail;
 use App\Models\Profession;
 use App\Models\ProfessionalDocument;
 use App\Models\ProfessionalProfile;
+use App\Models\SubscriptionPlan;
 use App\Models\User;
 use App\Services\IdentityUniquenessService;
 use App\Services\ProfessionalProfileService;
@@ -460,9 +461,54 @@ class ProfessionalController extends Controller
     {
         $profile = $this->getAuthenticatedProfile();
 
+        $uploadMax = ini_get('upload_max_filesize') ?: '5M';
+        $postMax = ini_get('post_max_size') ?: '8M';
+
+        // Detect when the request body exceeded PHP's post_max_size (both POST and FILES become empty)
+        if (
+            empty($request->all()) &&
+            empty($request->allFiles()) &&
+            (int) $request->header('Content-Length', '0') > 0
+        ) {
+            $msg = "Le fichier est trop volumineux et dépasse la limite serveur ({$postMax}). Veuillez le compresser ou choisir un fichier plus léger.";
+
+            return response()->json([
+                'message' => $msg,
+                'errors' => ['file' => [$msg]],
+            ], 422);
+        }
+
+        // Inspect PHP upload error codes before Laravel's generic "The file failed to upload."
+        $rawFile = $request->file('file');
+        if ($rawFile instanceof UploadedFile && ! $rawFile->isValid()) {
+            $msg = match ($rawFile->getError()) {
+                UPLOAD_ERR_INI_SIZE => "Le fichier dépasse la taille maximale autorisée par le serveur ({$uploadMax}). Veuillez le compresser ou choisir un fichier plus léger.",
+                UPLOAD_ERR_FORM_SIZE => 'Le fichier dépasse la taille maximale autorisée (10 Mo).',
+                UPLOAD_ERR_PARTIAL => 'Le téléversement du fichier a été interrompu. Veuillez vérifier votre connexion et réessayer.',
+                UPLOAD_ERR_NO_FILE => 'Aucun fichier n\'a été reçu. Veuillez sélectionner un document à téléverser.',
+                UPLOAD_ERR_NO_TMP_DIR => 'Erreur serveur : répertoire temporaire de téléversement introuvable.',
+                UPLOAD_ERR_CANT_WRITE => 'Erreur serveur : impossible d\'écrire le fichier sur le disque.',
+                UPLOAD_ERR_EXTENSION => 'Le téléversement a été bloqué par une extension PHP du serveur.',
+                default => "Le transfert du fichier a échoué (code erreur {$rawFile->getError()}). Veuillez réessayer avec un autre fichier.",
+            };
+
+            return response()->json([
+                'message' => $msg,
+                'errors' => ['file' => [$msg]],
+            ], 422);
+        }
+
         $validated = $request->validate([
             'profession_document_id' => ['required', 'integer', 'exists:profession_documents,id'],
             'file' => ['required', 'file', 'max:10240'], // 10MB max
+        ], [
+            'profession_document_id.required' => 'Veuillez sélectionner le type de document à téléverser.',
+            'profession_document_id.integer' => 'L\'identifiant du type de document est invalide.',
+            'profession_document_id.exists' => 'Le type de document sélectionné est introuvable.',
+            'file.required' => 'Veuillez sélectionner un fichier à téléverser.',
+            'file.file' => 'Le fichier envoyé est invalide ou corrompu. Veuillez sélectionner un autre fichier.',
+            'file.uploaded' => "Le fichier n'a pas pu être transféré (taille maximale serveur : {$uploadMax}). Veuillez réduire sa taille ou réessayer.",
+            'file.max' => 'Le fichier est trop volumineux. La taille maximale autorisée est de 10 Mo.',
         ]);
 
         $document = $this->profileService->uploadDocument(
@@ -713,6 +759,58 @@ class ProfessionalController extends Controller
         return response()->json([
             'email' => $user->email,
             'email_verified' => (bool) $user->hasVerifiedEmail(),
+        ]);
+    }
+
+    /**
+     * Subscribe the authenticated professional to a subscription plan & billing duration.
+     */
+    public function subscribe(Request $request): JsonResponse
+    {
+        $profile = $this->getAuthenticatedProfile();
+
+        if (! $profile->isValidated()) {
+            return response()->json([
+                'message' => 'Votre compte professionnel doit être validé avant de choisir un plan d\'abonnement.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'subscription_plan_id' => ['required', 'integer', 'exists:subscription_plans,id'],
+            'duration' => ['required', 'string', 'in:month,3_months,year'],
+        ]);
+
+        /** @var SubscriptionPlan $plan */
+        $plan = SubscriptionPlan::where('id', $validated['subscription_plan_id'])
+            ->where('is_active', true)
+            ->firstOrFail();
+
+        $months = match ($validated['duration']) {
+            SubscriptionPlan::DURATION_THREE_MONTHS => 3,
+            SubscriptionPlan::DURATION_YEAR => 12,
+            default => 1,
+        };
+
+        $startedAt = now();
+        $expiresAt = now()->addMonths($months);
+
+        $profile->forceFill([
+            'subscription_plan_id' => $plan->id,
+            'subscription_duration' => $validated['duration'],
+            'subscription_started_at' => $startedAt,
+            'subscription_expires_at' => $expiresAt,
+        ])->save();
+
+        $profile->load('subscriptionPlan');
+
+        return response()->json([
+            'message' => 'Abonnement activé avec succès.',
+            'subscription' => [
+                'plan' => $plan,
+                'duration' => $validated['duration'],
+                'started_at' => $startedAt->toIso8601String(),
+                'expires_at' => $expiresAt->toIso8601String(),
+            ],
         ]);
     }
 }

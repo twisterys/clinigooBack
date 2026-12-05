@@ -25,5 +25,8 @@ class DatabaseSeeder extends Seeder
             'type' => 'admin',
         ]);
 
+        $this->call([
+            SubscriptionPlanSeeder::class,
+        ]);
     }
 }
