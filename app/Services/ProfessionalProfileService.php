@@ -7,6 +7,7 @@ use App\Enums\HealthcareProfession;
 use App\Enums\ProfessionalHistoryAction;
 use App\Enums\ProfessionalStatus;
 use App\Mail\ProfessionalDocumentReviewedMail;
+use App\Mail\ProfessionalDossierReviewedMail;
 use App\Models\Profession;
 use App\Models\ProfessionalDecisionHistory;
 use App\Models\ProfessionalDocument;
@@ -752,6 +753,8 @@ class ProfessionalProfileService
                 ProfessionalStatus::Validated->value
             );
 
+            $this->queueDossierReviewedMail($profile, 'validate');
+
             return [
                 'success' => true,
                 'message' => 'Le dossier professionnel a été approuvé avec succès.',
@@ -780,6 +783,8 @@ class ProfessionalProfileService
                 ProfessionalStatus::Rejected->value
             );
 
+            $this->queueDossierReviewedMail($profile, 'reject', $reason);
+
             return [
                 'success' => true,
                 'message' => 'Le dossier professionnel a été rejeté avec motif.',
@@ -790,6 +795,29 @@ class ProfessionalProfileService
         throw ValidationException::withMessages([
             'decision' => ["La décision doit être 'validate' ou 'reject'."],
         ]);
+    }
+
+    protected function queueDossierReviewedMail(
+        ProfessionalProfile $profile,
+        string $decision,
+        ?string $reason = null,
+    ): void {
+        $user = $profile->user;
+        if (! $user || empty($user->email)) {
+            return;
+        }
+
+        try {
+            Mail::to($user->email)->queue(
+                new ProfessionalDossierReviewedMail($user, $profile, $decision, $reason)
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Failed to queue professional dossier review email', [
+                'professional_profile_id' => $profile->id,
+                'decision' => $decision,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

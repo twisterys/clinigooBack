@@ -11,12 +11,18 @@
             <td align="center">
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.06);">
                     <!-- Header -->
+                    @php
+                        $logoPath = public_path('logo-email.png');
+                        $logoSrc = isset($message) && file_exists($logoPath)
+                            ? $message->embed($logoPath)
+                            : asset('logo-email.png');
+                    @endphp
                     <tr>
-                        <td style="background:{{ $isApproved ? 'linear-gradient(135deg,#047857 0%,#059669 55%,#10b981 100%)' : 'linear-gradient(135deg,#007796 0%,#0089a8 55%,#00a8cc 100%)' }};padding:32px 36px;text-align:left;">
-                            <div style="font-size:24px;font-weight:800;color:#ffffff;letter-spacing:-0.3px;">
-                                Clinigoo
+                        <td style="background:{{ $isApproved ? 'linear-gradient(135deg,#047857 0%,#059669 55%,#10b981 100%)' : 'linear-gradient(135deg,#007796 0%,#0089a8 55%,#00a8cc 100%)' }};padding:28px 36px;text-align:left;">
+                            <div style="display:inline-block;background-color:#ffffff;padding:8px 14px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
+                                <img src="{{ $logoSrc }}" alt="Clinigoo" height="36" style="display:block;height:36px;width:auto;border:0;">
                             </div>
-                            <div style="margin-top:6px;font-size:13px;color:#e0f7fa;">
+                            <div style="margin-top:12px;font-size:13px;color:#e0f7fa;font-weight:500;">
                                 Suivi de vérification de votre dossier professionnel
                             </div>
                         </td>
