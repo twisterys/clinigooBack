@@ -64,4 +64,3 @@ enum HealthcareServiceCategory: string
         ], self::cases());
     }
 }
-

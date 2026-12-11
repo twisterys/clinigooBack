@@ -131,7 +131,7 @@ return new class extends Migration
 
         for ($i = 1; $i <= 6; $i++) {
             $email = "patient{$i}@clinigoo.ma";
-            $firstName = "Patient";
+            $firstName = 'Patient';
             $lastName = "Numéro {$i}";
             $fullName = "{$firstName} {$lastName}";
             $phone = sprintf('+21260000000%d', $i);
@@ -203,4 +203,3 @@ return new class extends Migration
         User::whereIn('email', $emails)->delete();
     }
 };
-

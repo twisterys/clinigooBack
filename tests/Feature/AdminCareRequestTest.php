@@ -179,4 +179,3 @@ test('admin can show, update status and delete a care request', function () {
         'id' => $careRequest->id,
     ]);
 });
-

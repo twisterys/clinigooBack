@@ -23,7 +23,7 @@ class CareRequestStoreRequest extends FormRequest
         $beneficiaryId = $this->input('beneficiaryId') ?? $this->input('beneficiary_id');
         $addressId = $this->input('addressId') ?? $this->input('address_id');
         // $durationHours = $this->input('durationHours') ?? $this->input('duration_hours');
-    // $freeMobility = $this->input('free_mobility') ?? $this->input('freeMobility');
+        // $freeMobility = $this->input('free_mobility') ?? $this->input('freeMobility');
         $urgent = $this->input('urgent');
         $description = $this->input('description') ?? $this->input('notes');
 
@@ -48,7 +48,7 @@ class CareRequestStoreRequest extends FormRequest
             'address_id' => $addressId !== null ? (int) $addressId : null,
             'urgent' => $urgent !== null ? filter_var($urgent, FILTER_VALIDATE_BOOLEAN) : null,
             'description' => $description,
-            'evaluation' => null ,
+            'evaluation' => null,
             'notes' => $description,
             'date' => $date,
             'time' => $time,

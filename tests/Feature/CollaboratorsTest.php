@@ -107,4 +107,3 @@ class CollaboratorsTest extends TestCase
         ]);
     }
 }
-

@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Profession;
 use App\Models\SubscriptionPlan;
 use Illuminate\Database\Seeder;
 
@@ -29,6 +30,7 @@ class SubscriptionPlanSeeder extends Seeder
                 ],
                 'is_active' => true,
                 'sort_order' => 0,
+                'profession_id' => Profession::where('name', 'Médecin généraliste')->value('id'),
             ],
             [
                 'name' => 'Essentiel',
@@ -46,6 +48,7 @@ class SubscriptionPlanSeeder extends Seeder
                 ],
                 'is_active' => true,
                 'sort_order' => 1,
+                'profession_id' => Profession::where('name', 'Pédiatre')->value('id'),
             ],
             [
                 'name' => 'Professionnel',
@@ -64,6 +67,7 @@ class SubscriptionPlanSeeder extends Seeder
                 ],
                 'is_active' => true,
                 'sort_order' => 2,
+                'profession_id' => Profession::where('name', 'Sage-femme')->value('id'),
             ],
         ];
 

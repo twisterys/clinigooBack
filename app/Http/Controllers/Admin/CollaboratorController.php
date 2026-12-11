@@ -81,7 +81,7 @@ class CollaboratorController extends Controller
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|email|max:255|unique:users,email,' . $collaborator->id,
+            'email' => 'required|email|max:255|unique:users,email,'.$collaborator->id,
             'password' => 'nullable|string|min:8',
         ], [
             'name.required' => 'Le nom du collaborateur est obligatoire.',

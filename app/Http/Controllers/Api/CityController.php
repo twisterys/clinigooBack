@@ -27,4 +27,3 @@ class CityController extends Controller
         return response()->json($cities);
     }
 }
-

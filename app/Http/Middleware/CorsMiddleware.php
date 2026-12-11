@@ -27,4 +27,3 @@ class CorsMiddleware
         return $response;
     }
 }
-

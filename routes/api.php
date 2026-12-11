@@ -9,6 +9,7 @@ use App\Http\Controllers\Admin\ProfessionController as AdminProfessionController
 use App\Http\Controllers\Admin\ProfessionDocumentController as AdminProfessionDocumentController;
 use App\Http\Controllers\Admin\ServiceController as AdminServiceController;
 use App\Http\Controllers\Admin\SubscriptionPlanController as AdminSubscriptionPlanController;
+use App\Http\Controllers\Admin\ProfessionalSubscriptionController as AdminSubscriptionController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CityController;
 use App\Http\Controllers\Api\Client\AddressController;
@@ -19,6 +20,7 @@ use App\Http\Controllers\Api\Client\ProfessionDocumentController as ClientProfes
 use App\Http\Controllers\Api\Client\ServiceController as ClientServiceController;
 use App\Http\Controllers\Api\ProfessionalCareRequestController;
 use App\Http\Controllers\Api\ProfessionalController;
+use App\Http\Controllers\Api\ProfessionalVisitController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -81,13 +83,22 @@ Route::group([
     Route::get('documents/{document}/download', [ProfessionalController::class, 'downloadDocument']);
     Route::post('submit', [ProfessionalController::class, 'submit']);
     Route::post('subscribe', [ProfessionalController::class, 'subscribe']);
+    Route::get('subscription', [ProfessionalController::class, 'currentSubscription']);
 
-    // Professional Dashboard & Care Requests (Ping-pong negotiation)
-    Route::get('dashboard', [ProfessionalCareRequestController::class, 'dashboard']);
-    Route::get('care-requests', [ProfessionalCareRequestController::class, 'index']);
-    Route::get('care-requests/{careRequest}', [ProfessionalCareRequestController::class, 'show']);
-    Route::post('care-requests/{careRequest}/accept', [ProfessionalCareRequestController::class, 'accept']);
-    Route::post('care-requests/{careRequest}/offers', [ProfessionalCareRequestController::class, 'makeOffer']);
+    // Operational routes gated by an active subscription
+    Route::middleware('active.subscription')->group(function () {
+        // Professional Dashboard & Care Requests (Ping-pong negotiation)
+        Route::get('dashboard', [ProfessionalCareRequestController::class, 'dashboard']);
+        Route::get('care-requests', [ProfessionalCareRequestController::class, 'index']);
+        Route::get('care-requests/{careRequest}', [ProfessionalCareRequestController::class, 'show']);
+        Route::post('care-requests/{careRequest}/accept', [ProfessionalCareRequestController::class, 'accept']);
+        Route::post('care-requests/{careRequest}/offers', [ProfessionalCareRequestController::class, 'makeOffer']);
+
+        // Professional Visits
+        Route::get('visits', [ProfessionalVisitController::class, 'index']);
+        Route::get('visits/{visit}', [ProfessionalVisitController::class, 'show']);
+        Route::put('visits/{visit}/status', [ProfessionalVisitController::class, 'updateStatus']);
+    });
 });
 
 // Admin Professional Management Routes
@@ -163,6 +174,12 @@ Route::group([
     Route::get('subscription-plans/{subscriptionPlan}', [AdminSubscriptionPlanController::class, 'show']);
     Route::match(['put', 'patch'], 'subscription-plans/{subscriptionPlan}', [AdminSubscriptionPlanController::class, 'update']);
     Route::delete('subscription-plans/{subscriptionPlan}', [AdminSubscriptionPlanController::class, 'destroy']);
+
+    // Professional Subscriptions Management
+    Route::get('subscriptions', [AdminSubscriptionController::class, 'index']);
+    Route::post('subscriptions', [AdminSubscriptionController::class, 'store']);
+    Route::put('subscriptions/{subscription}/status', [AdminSubscriptionController::class, 'updateStatus']);
+    Route::delete('subscriptions/{subscription}', [AdminSubscriptionController::class, 'destroy']);
 
     // Care Requests (Demandes de soins)
     Route::get('care-requests', [AdminCareRequestController::class, 'index']);

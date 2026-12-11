@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Enums\HealthcareProfession;
 use App\Http\Requests\Admin\StoreServiceRequest;
 use App\Http\Requests\Admin\UpdateServiceRequest;
+use App\Models\Profession;
 use App\Models\Service;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
@@ -137,9 +139,9 @@ class ServiceService
             $rawArray = is_array($raw) ? $raw : [$raw];
             $resolvedIds = [];
             foreach ($rawArray as $item) {
-                $enum = \App\Enums\HealthcareProfession::fromInput($item);
+                $enum = HealthcareProfession::fromInput($item);
                 if ($enum !== null) {
-                    $prof = \App\Models\Profession::firstOrCreate(
+                    $prof = Profession::firstOrCreate(
                         ['slug' => $enum->value],
                         [
                             'name' => $enum->label(),
@@ -150,12 +152,12 @@ class ServiceService
                     );
                     $resolvedIds[] = $prof->id;
                 } elseif (is_numeric($item)) {
-                    $existing = \App\Models\Profession::find((int) $item);
+                    $existing = Profession::find((int) $item);
                     if ($existing) {
                         $resolvedIds[] = $existing->id;
                     }
                 } elseif (is_string($item) && ! empty($item)) {
-                    $prof = \App\Models\Profession::where('slug', $item)->first();
+                    $prof = Profession::where('slug', $item)->first();
                     if ($prof) {
                         $resolvedIds[] = $prof->id;
                     }

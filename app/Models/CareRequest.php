@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class CareRequest extends Model
 {
@@ -116,5 +117,10 @@ class CareRequest extends Model
     public function offers(): HasMany
     {
         return $this->hasMany(CareRequestOffer::class)->orderByDesc('created_at');
+    }
+
+    public function visit(): HasOne
+    {
+        return $this->hasOne(Visit::class)->latestOfMany();
     }
 }

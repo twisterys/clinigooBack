@@ -16,23 +16,23 @@ class HealthcareNomenclatureSeeder extends Seeder
         // 1. Common required documents
         $docCin = ProfessionDocument::firstOrCreate(
             ['name' => "Carte Nationale d'Identité (CIN)"],
-            ['description' => "Copie recto-verso de la CIN marocaine", 'formats' => ['pdf', 'jpg', 'png'], 'is_active' => true]
+            ['description' => 'Copie recto-verso de la CIN marocaine', 'formats' => ['pdf', 'jpg', 'png'], 'is_active' => true]
         );
         $docDiploma = ProfessionDocument::firstOrCreate(
             ['name' => "Diplôme d'État ou Titre Reconnu"],
-            ['description' => "Diplôme national attestant des qualifications requises", 'formats' => ['pdf', 'jpg', 'png'], 'is_active' => true]
+            ['description' => 'Diplôme national attestant des qualifications requises', 'formats' => ['pdf', 'jpg', 'png'], 'is_active' => true]
         );
         $docAuth = ProfessionDocument::firstOrCreate(
             ['name' => "Autorisation d'Exercer"],
-            ['description' => "Délivrée par le Secrétariat Général du Gouvernement ou le Ministère de la Santé", 'formats' => ['pdf'], 'is_active' => true]
+            ['description' => 'Délivrée par le Secrétariat Général du Gouvernement ou le Ministère de la Santé', 'formats' => ['pdf'], 'is_active' => true]
         );
         $docOrder = ProfessionDocument::firstOrCreate(
             ['name' => "Attestation d'Inscription à l'Ordre"],
             ['description' => "Attestation de l'Ordre National professionnel concerné", 'formats' => ['pdf'], 'is_active' => true]
         );
         $docCv = ProfessionDocument::firstOrCreate(
-            ['name' => "Curriculum Vitae (CV)"],
-            ['description' => "Détail du parcours et des expériences professionnelles", 'formats' => ['pdf'], 'is_active' => true]
+            ['name' => 'Curriculum Vitae (CV)'],
+            ['description' => 'Détail du parcours et des expériences professionnelles', 'formats' => ['pdf'], 'is_active' => true]
         );
 
         $defaultDocList = [

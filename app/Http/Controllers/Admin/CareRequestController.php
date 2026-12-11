@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\CareRequest;
 use App\Services\CareRequestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -75,4 +74,3 @@ class CareRequestController extends Controller
         return response()->json(null, 204);
     }
 }
-

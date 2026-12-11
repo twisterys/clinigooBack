@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\HealthcareProfession;
 use App\Enums\ProfessionalHistoryAction;
 use App\Enums\ProfessionalStatus;
 use Database\Factories\ProfessionalProfileFactory;
@@ -13,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -94,6 +94,8 @@ class ProfessionalProfile extends Model
         'professional_id',
         'is_validated',
         'is_eligible',
+        'has_active_subscription',
+        'subscription_status',
     ];
 
     /**
@@ -106,6 +108,8 @@ class ProfessionalProfile extends Model
             'is_available' => 'boolean',
             'submitted_at' => 'datetime',
             'validated_at' => 'datetime',
+            'subscription_started_at' => 'datetime',
+            'subscription_expires_at' => 'datetime',
             'birthday' => 'date',
             'pending_data' => 'array',
         ];
@@ -293,6 +297,115 @@ class ProfessionalProfile extends Model
     public function subscriptionPlan(): BelongsTo
     {
         return $this->belongsTo(SubscriptionPlan::class, 'subscription_plan_id');
+    }
+
+    /**
+     * All subscription records for this professional.
+     *
+     * @return HasMany<ProfessionalSubscription, $this>
+     */
+    public function subscriptions(): HasMany
+    {
+        return $this->hasMany(ProfessionalSubscription::class)->orderByDesc('created_at');
+    }
+
+    /**
+     * Latest subscription record for this professional.
+     *
+     * @return HasOne<ProfessionalSubscription, $this>
+     */
+    public function latestSubscription(): HasOne
+    {
+        return $this->hasOne(ProfessionalSubscription::class)->latestOfMany();
+    }
+
+    /**
+     * Whether this professional currently has an active, non-expired subscription.
+     */
+    public function hasActiveSubscription(): bool
+    {
+        if ($this->relationLoaded('latestSubscription')) {
+            $latest = $this->getRelation('latestSubscription');
+            if ($latest instanceof ProfessionalSubscription) {
+                return $latest->isCurrentlyActive();
+            }
+        }
+
+        return $this->subscriptions()
+            ->where('status', ProfessionalSubscription::STATUS_ACTIVE)
+            ->where(function ($q) {
+                $q->whereNull('expires_at')
+                    ->orWhere('expires_at', '>', now());
+            })
+            ->exists();
+    }
+
+    public function getHasActiveSubscriptionAttribute(): bool
+    {
+        return $this->hasActiveSubscription();
+    }
+
+    public function getSubscriptionStatusAttribute(): string
+    {
+        $latest = $this->relationLoaded('latestSubscription')
+            ? $this->getRelation('latestSubscription')
+            : $this->latestSubscription()->first();
+
+        if (! $latest instanceof ProfessionalSubscription) {
+            return 'none';
+        }
+
+        if (
+            $latest->status === ProfessionalSubscription::STATUS_ACTIVE
+            && $latest->expires_at !== null
+            && $latest->expires_at->isPast()
+        ) {
+            return ProfessionalSubscription::STATUS_EXPIRED;
+        }
+
+        return (string) $latest->status;
+    }
+
+    /**
+     * Keep denormalized subscription summary columns on professional_profiles in sync.
+     */
+    public function syncSubscriptionSummary(?ProfessionalSubscription $sub): void
+    {
+        if ($sub && $sub->isCurrentlyActive()) {
+            $this->forceFill([
+                'subscription_plan_id' => $sub->subscription_plan_id,
+                'subscription_duration' => $sub->duration,
+                'subscription_started_at' => $sub->starts_at,
+                'subscription_expires_at' => $sub->expires_at,
+            ])->save();
+
+            return;
+        }
+
+        $active = $this->subscriptions()
+            ->where('status', ProfessionalSubscription::STATUS_ACTIVE)
+            ->where(function ($q) {
+                $q->whereNull('expires_at')
+                    ->orWhere('expires_at', '>', now());
+            })
+            ->latest('id')
+            ->first();
+
+        if ($active) {
+            $this->forceFill([
+                'subscription_plan_id' => $active->subscription_plan_id,
+                'subscription_duration' => $active->duration,
+                'subscription_started_at' => $active->starts_at,
+                'subscription_expires_at' => $active->expires_at,
+            ])->save();
+        } else {
+            $this->forceFill([
+                'subscription_plan_id' => $sub?->subscription_plan_id,
+                'subscription_duration' => $sub?->duration,
+                'subscription_started_at' => $sub?->starts_at,
+                'subscription_expires_at' => $sub?->expires_at,
+            ])->save();
+        }
     }
 
     public function isDraft(): bool

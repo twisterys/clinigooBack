@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\CareRequest;
+use App\Models\Visit;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -144,7 +145,7 @@ class CareRequestService
      */
     public function getForUser(int $userId): Collection
     {
-        return CareRequest::with(['documents', 'service', 'beneficiary', 'address'])
+        return CareRequest::with(['documents', 'service', 'beneficiary', 'address','offers.professional'])
             ->where('user_id', $userId)
             ->get();
     }
@@ -205,7 +206,21 @@ class CareRequestService
             $data['notes'] = $data['description'];
         }
 
+        if (($data['status'] ?? null) === 'cancelled') {
+            $data['cancelled_at'] = now();
+        }
+
         $careRequest->update($data);
+
+        if (($data['status'] ?? null) === 'cancelled') {
+            $careRequest->offers()->where('status', 'pending')->delete();
+            Visit::where('care_request_id', $careRequest->id)
+                ->where('status', '!=', Visit::STATUS_COMPLETED)
+                ->update([
+                    'status' => Visit::STATUS_CANCELLED,
+                    'cancelled_at' => now(),
+                ]);
+        }
 
         return $careRequest->load(['documents', 'service', 'beneficiary', 'address']);
     }

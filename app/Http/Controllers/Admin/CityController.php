@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\City;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class CityController extends Controller
 {
@@ -39,7 +40,7 @@ class CityController extends Controller
 
         $city = City::create([
             'name' => trim($validated['name']),
-            'slug' => \Illuminate\Support\Str::slug($validated['name']),
+            'slug' => Str::slug($validated['name']),
             'region' => $validated['region'] ?? null,
             'is_active' => $validated['is_active'] ?? true,
             'display_order' => $validated['display_order'] ?? 0,
@@ -61,7 +62,7 @@ class CityController extends Controller
         ]);
 
         if (isset($validated['name'])) {
-            $validated['slug'] = \Illuminate\Support\Str::slug($validated['name']);
+            $validated['slug'] = Str::slug($validated['name']);
         }
 
         $city->update($validated);
@@ -79,4 +80,3 @@ class CityController extends Controller
         return response()->json(['message' => 'Ville supprimée avec succès.']);
     }
 }
-

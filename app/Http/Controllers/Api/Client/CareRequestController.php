@@ -7,6 +7,7 @@ use App\Http\Requests\Api\Client\CareRequestStoreRequest;
 use App\Http\Requests\Api\Client\CareRequestUpdateRequest;
 use App\Models\CareRequest;
 use App\Models\CareRequestOffer;
+use App\Models\Visit;
 use App\Services\CareRequestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,7 +23,6 @@ class CareRequestController extends Controller
         $careRequests = $this->careRequestService->getForUser(auth()->id());
 
         return response()->json([
-            'items' => $careRequests,
             'data' => $careRequests,
         ]);
     }
@@ -47,6 +47,7 @@ class CareRequestController extends Controller
             'address',
             'assignedProfessional.professionalProfile.profession',
             'offers.professional.professionalProfile.profession',
+            'visit',
         ]);
 
         return response()->json($careRequest);
@@ -68,7 +69,7 @@ class CareRequestController extends Controller
             return response()->json(['message' => 'Offre introuvable ou accès refusé.'], 403);
         }
 
-        $updated = DB::transaction(function () use ($careRequest, $offer) {
+        $result = DB::transaction(function () use ($careRequest, $offer) {
             /** @var CareRequest $locked */
             $locked = CareRequest::where('id', $careRequest->id)->lockForUpdate()->firstOrFail();
             /** @var CareRequestOffer $lockedOffer */
@@ -83,14 +84,10 @@ class CareRequestController extends Controller
                 'responded_at' => now(),
             ])->save();
 
-            // Cancel all other pending offers
+            // Delete all other offers once the patient accepts one
             $locked->offers()
                 ->where('id', '!=', $lockedOffer->id)
-                ->where('status', CareRequestOffer::STATUS_PENDING)
-                ->update([
-                    'status' => CareRequestOffer::STATUS_CANCELLED,
-                    'responded_at' => now(),
-                ]);
+                ->delete();
 
             $finalDate = $lockedOffer->proposed_date?->format('Y-m-d') ?? $locked->date?->format('Y-m-d');
             $finalTime = $lockedOffer->proposed_time ?? $locked->time;
@@ -113,25 +110,48 @@ class CareRequestController extends Controller
                 'status' => 'scheduled',
             ])->save();
 
-            return $locked->fresh([
+            $visit = Visit::create([
+                'care_request_id' => $locked->id,
+                'care_request_offer_id' => $lockedOffer->id,
+                'professional_id' => $lockedOffer->professional_id,
+                'patient_id' => $locked->user_id,
+                'beneficiary_id' => $locked->beneficiary_id,
+                'service_id' => $locked->service_id,
+                'address_id' => $locked->address_id,
+                'price' => (float) $lockedOffer->proposed_price,
+                'visit_date' => $finalDate,
+                'visit_time' => $finalTime,
+                'scheduled_at' => $scheduledAt,
+                'status' => Visit::STATUS_SCHEDULED,
+                'notes' => $lockedOffer->message ?: ($locked->description ?: $locked->notes),
+            ]);
+
+            $fresh = $locked->fresh([
                 'documents',
                 'service',
                 'beneficiary',
                 'address',
                 'assignedProfessional.professionalProfile.profession',
                 'offers.professional.professionalProfile.profession',
+                'visit',
             ]);
+
+            return [
+                'care_request' => $fresh,
+                'visit' => $visit,
+            ];
         });
 
-        if (! $updated) {
+        if (! $result) {
             return response()->json([
                 'message' => 'Cette offre ne peut plus être acceptée.',
             ], 409);
         }
 
         return response()->json([
-            'message' => 'Offre acceptée ! Le professionnel est assigné à votre demande.',
-            'care_request' => $updated,
+            'message' => 'Offre acceptée ! Le professionnel est assigné à votre demande et la visite a été créée.',
+            'care_request' => $result['care_request'],
+            'visit' => $result['visit'],
         ]);
     }
 
@@ -167,6 +187,7 @@ class CareRequestController extends Controller
             'address',
             'assignedProfessional.professionalProfile.profession',
             'offers.professional.professionalProfile.profession',
+            'visit',
         ]);
 
         return response()->json([

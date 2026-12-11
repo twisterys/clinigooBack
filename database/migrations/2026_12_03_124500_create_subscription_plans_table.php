@@ -18,6 +18,7 @@ return new class extends Migration
             $table->json('features')->nullable();
             $table->boolean('is_active')->default(true);
             $table->integer('sort_order')->default(0);
+            $table->unsignedBigInteger('profession_id')->nullable()->after('sort_order');
             $table->timestamps();
         });
     }

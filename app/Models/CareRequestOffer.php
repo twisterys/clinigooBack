@@ -11,8 +11,11 @@ class CareRequestOffer extends Model
     use HasFactory;
 
     public const STATUS_PENDING = 'pending';
+
     public const STATUS_ACCEPTED = 'accepted';
+
     public const STATUS_REFUSED = 'refused';
+
     public const STATUS_CANCELLED = 'cancelled';
 
     protected $fillable = [

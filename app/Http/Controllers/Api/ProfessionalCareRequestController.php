@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\CareRequest;
 use App\Models\CareRequestOffer;
 use App\Models\ProfessionalProfile;
+use App\Models\Service;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -44,9 +46,9 @@ class ProfessionalCareRequestController extends Controller
      * explicitly assigned services in `professional_service`, falling back to
      * services linked to their profession in `profession_service`.
      *
-     * @return \Illuminate\Support\Collection<int, \App\Models\Service>
+     * @return Collection<int, Service>
      */
-    protected function resolvedServices(ProfessionalProfile $profile): \Illuminate\Support\Collection
+    protected function resolvedServices(ProfessionalProfile $profile): Collection
     {
         if ($profile->services->isNotEmpty()) {
             return $profile->services;
@@ -367,7 +369,8 @@ class ProfessionalCareRequestController extends Controller
     }
 
     /**
-     * Accept the base care request directly at the patient's requested date, time, and base price.
+     * Accept the base care request by creating a pending offer at the patient's requested
+     * date, time, and base price so the patient can confirm among interested professionals.
      */
     public function accept(CareRequest $careRequest): JsonResponse
     {
@@ -380,7 +383,7 @@ class ProfessionalCareRequestController extends Controller
             ], 403);
         }
 
-        $updated = DB::transaction(function () use ($careRequest, $user) {
+        $result = DB::transaction(function () use ($careRequest, $user) {
             /** @var CareRequest $locked */
             $locked = CareRequest::with('service')
                 ->where('id', $careRequest->id)
@@ -394,34 +397,48 @@ class ProfessionalCareRequestController extends Controller
                 return null;
             }
 
-            $locked->forceFill([
-                'assigned_professional_id' => $user->id,
-                'assigned_at' => now(),
-                'status' => 'scheduled',
-                'agreed_price' => (float) ($locked->service?->base_price ?? 0),
-            ])->save();
-
-            // Cancel any pending offers now that the request is assigned
-            $locked->offers()
+            // Replace any existing pending offer from this same professional on this request
+            CareRequestOffer::where('care_request_id', $locked->id)
+                ->where('professional_id', $user->id)
                 ->where('status', CareRequestOffer::STATUS_PENDING)
-                ->update([
-                    'status' => CareRequestOffer::STATUS_CANCELLED,
-                    'responded_at' => now(),
-                ]);
+                ->delete();
 
-            return $locked->fresh(['service', 'beneficiary', 'address', 'user.patientProfile', 'offers', 'documents']);
+            $offer = CareRequestOffer::create([
+                'care_request_id' => $locked->id,
+                'professional_id' => $user->id,
+                'proposed_price' => (float) ($locked->service?->base_price ?? 0),
+                'proposed_date' => $locked->date?->format('Y-m-d'),
+                'proposed_time' => $locked->time,
+                'message' => 'Acceptation au tarif et créneau demandés',
+                'status' => CareRequestOffer::STATUS_PENDING,
+            ]);
+
+            $fresh = $locked->fresh([
+                'service',
+                'beneficiary',
+                'address',
+                'user.patientProfile',
+                'offers',
+                'documents',
+            ]);
+
+            return [
+                'offer' => $offer,
+                'care_request' => $fresh,
+            ];
         });
 
-        if (! $updated) {
+        if (! $result) {
             return response()->json([
-                'message' => 'Cette demande vient d\'être acceptée par un autre professionnel.',
+                'message' => 'Cette demande n\'est plus disponible pour une acceptation.',
             ], 409);
         }
 
         return response()->json([
-            'message' => 'Demande acceptée et programmée avec succès !',
-            'care_request' => $this->formatForProfessional($updated, $user->id),
-        ]);
+            'message' => 'Votre acceptation a été envoyée au patient pour confirmation.',
+            'offer' => $this->formatOffer($result['offer']),
+            'care_request' => $this->formatForProfessional($result['care_request'], $user->id),
+        ], 201);
     }
 
     /**

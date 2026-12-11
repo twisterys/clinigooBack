@@ -3,13 +3,8 @@
 namespace Tests\Feature;
 
 use App\Enums\ProfessionalStatus;
-use App\Models\City;
-use App\Models\Profession;
-use App\Models\ProfessionDocument;
 use App\Models\ProfessionalProfile;
-use App\Models\Service;
 use App\Models\User;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -26,8 +21,8 @@ class ProfessionalRegistrationFlowTest extends TestCase
     public function test_can_check_uniqueness_for_available_data(): void
     {
         $response = $this->postJson('/api/public/professionals/check-unique', [
-            'email' => 'unique.test.' . time() . '@clinigoo.ma',
-            'cin' => 'TEST' . rand(1000, 9999),
+            'email' => 'unique.test.'.time().'@clinigoo.ma',
+            'cin' => 'TEST'.rand(1000, 9999),
         ]);
 
         $response->assertStatus(200)
@@ -37,10 +32,10 @@ class ProfessionalRegistrationFlowTest extends TestCase
     public function test_check_uniqueness_fails_if_email_or_cin_exists(): void
     {
         $user = User::factory()->create([
-            'email' => 'existing.pro.' . time() . rand(100, 999) . '@clinigoo.ma',
+            'email' => 'existing.pro.'.time().rand(100, 999).'@clinigoo.ma',
         ]);
 
-        $cin = 'CIN' . rand(1000, 9999);
+        $cin = 'CIN'.rand(1000, 9999);
         ProfessionalProfile::factory()->create([
             'user_id' => $user->id,
             'id_number' => $cin,
@@ -57,8 +52,8 @@ class ProfessionalRegistrationFlowTest extends TestCase
 
     public function test_registration_fails_if_email_or_cin_already_registered(): void
     {
-        $existingEmail = 'existing.' . time() . rand(100, 999) . '@clinigoo.ma';
-        $existingCin = 'BE' . rand(100000, 999999);
+        $existingEmail = 'existing.'.time().rand(100, 999).'@clinigoo.ma';
+        $existingCin = 'BE'.rand(100000, 999999);
 
         $user = User::factory()->create([
             'email' => $existingEmail,
@@ -99,8 +94,8 @@ class ProfessionalRegistrationFlowTest extends TestCase
     {
         Storage::fake('public');
 
-        $email = 'flow.doctor.' . time() . rand(100, 999) . '@clinigoo.ma';
-        $cin = 'BK' . rand(100000, 999999);
+        $email = 'flow.doctor.'.time().rand(100, 999).'@clinigoo.ma';
+        $cin = 'BK'.rand(100000, 999999);
 
         // 1. Initial 3-step registration
         $payload = [
@@ -142,16 +137,16 @@ class ProfessionalRegistrationFlowTest extends TestCase
         $this->assertNotEmpty($authToken);
 
         // 3. Call /api/auth/me (verifies no getBirthdayAttribute exception occurs upon serialization)
-        $meResponse = $this->withHeader('Authorization', 'Bearer ' . $authToken)
+        $meResponse = $this->withHeader('Authorization', 'Bearer '.$authToken)
             ->getJson('/api/auth/me');
         $meResponse->assertStatus(200);
         $this->assertEquals($email, $meResponse->json('email'));
         $this->assertEquals('professional', $meResponse->json('type'));
         $this->assertNotNull($meResponse->json('professional_profile'));
-        $this->assertEquals('1985-04-20', substr((string)$meResponse->json('professional_profile.birthday'), 0, 10));
+        $this->assertEquals('1985-04-20', substr((string) $meResponse->json('professional_profile.birthday'), 0, 10));
 
         // 4. Post-login: view dossier
-        $dossierResponse = $this->withHeader('Authorization', 'Bearer ' . $token)
+        $dossierResponse = $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/professional/dossier');
 
         $dossierResponse->assertStatus(200);

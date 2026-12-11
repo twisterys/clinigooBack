@@ -12,6 +12,7 @@ use App\Mail\ProfessionalRegisteredMail;
 use App\Models\Profession;
 use App\Models\ProfessionalDocument;
 use App\Models\ProfessionalProfile;
+use App\Models\ProfessionalSubscription;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
 use App\Services\IdentityUniquenessService;
@@ -20,12 +21,12 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -70,7 +71,7 @@ class ProfessionalController extends Controller
         $lastName = trim((string) ($personal['last_name'] ?? $request->input('last_name') ?? ''));
         $fullName = trim((string) ($personal['full_name'] ?? $request->input('name') ?? $request->input('full_name') ?? ''));
 
-        if (empty($firstName) && empty($lastName) && !empty($fullName)) {
+        if (empty($firstName) && empty($lastName) && ! empty($fullName)) {
             $parts = explode(' ', $fullName, 2);
             $firstName = $parts[0];
             $lastName = $parts[1] ?? '';
@@ -764,6 +765,7 @@ class ProfessionalController extends Controller
 
     /**
      * Subscribe the authenticated professional to a subscription plan & billing duration.
+     * Activates immediately (payment integration pending).
      */
     public function subscribe(Request $request): JsonResponse
     {
@@ -771,46 +773,127 @@ class ProfessionalController extends Controller
 
         if (! $profile->isValidated()) {
             return response()->json([
-                'message' => 'Votre compte professionnel doit être validé avant de choisir un plan d\'abonnement.',
+                'message' => 'Votre compte professionnel doit être validé avant de choisir un plan.',
             ], 403);
         }
+
+        $professionId = $profile->profession_id;
 
         $validated = $request->validate([
             'subscription_plan_id' => ['required', 'integer', 'exists:subscription_plans,id'],
             'duration' => ['required', 'string', 'in:month,3_months,year'],
         ]);
 
-        /** @var SubscriptionPlan $plan */
-        $plan = SubscriptionPlan::where('id', $validated['subscription_plan_id'])
+        /** @var SubscriptionPlan|null $plan */
+        $plan = SubscriptionPlan::with('professions:id,name')
             ->where('is_active', true)
-            ->firstOrFail();
+            ->where('id', $validated['subscription_plan_id'])
+            ->first();
 
-        $months = match ($validated['duration']) {
-            SubscriptionPlan::DURATION_THREE_MONTHS => 3,
-            SubscriptionPlan::DURATION_YEAR => 12,
-            default => 1,
-        };
+        if (! $plan) {
+            return response()->json([
+                'message' => 'Ce plan n\'est plus disponible.',
+            ], 422);
+        }
 
+        if (
+            $professionId
+            && $plan->professions->isNotEmpty()
+            && ! $plan->professions->contains('id', (int) $professionId)
+        ) {
+            return response()->json([
+                'message' => 'Ce plan n\'est pas disponible pour votre profession.',
+            ], 422);
+        }
+
+        $duration = $validated['duration'];
         $startedAt = now();
-        $expiresAt = now()->addMonths($months);
+        $expiresAt = ProfessionalSubscription::computeExpiresAt($startedAt, $duration);
+        $price = ProfessionalSubscription::priceForDuration($plan, $duration);
 
-        $profile->forceFill([
-            'subscription_plan_id' => $plan->id,
-            'subscription_duration' => $validated['duration'],
-            'subscription_started_at' => $startedAt,
-            'subscription_expires_at' => $expiresAt,
-        ])->save();
+        /** @var ProfessionalSubscription $subscription */
+        $subscription = DB::transaction(function () use ($profile, $plan, $duration, $price, $startedAt, $expiresAt) {
+            // Cancel any prior active subscription before activating the new one
+            $profile->subscriptions()
+                ->where('status', ProfessionalSubscription::STATUS_ACTIVE)
+                ->update([
+                    'status' => ProfessionalSubscription::STATUS_CANCELLED,
+                    'cancelled_at' => now(),
+                ]);
 
-        $profile->load('subscriptionPlan');
+            $sub = ProfessionalSubscription::create([
+                'professional_profile_id' => $profile->id,
+                'subscription_plan_id' => $plan->id,
+                'duration' => $duration,
+                'price' => $price,
+                'status' => ProfessionalSubscription::STATUS_ACTIVE,
+                'starts_at' => $startedAt,
+                'expires_at' => $expiresAt,
+            ]);
+
+            $profile->syncSubscriptionSummary($sub);
+
+            return $sub;
+        });
+
+        $subscription->load('plan');
 
         return response()->json([
             'message' => 'Abonnement activé avec succès.',
+            'has_active_subscription' => true,
             'subscription' => [
+                'id' => $subscription->id,
+                'status' => $subscription->status,
                 'plan' => $plan,
-                'duration' => $validated['duration'],
-                'started_at' => $startedAt->toIso8601String(),
-                'expires_at' => $expiresAt->toIso8601String(),
+                'duration' => $subscription->duration,
+                'price' => (float) $subscription->price,
+                'started_at' => $subscription->starts_at?->toIso8601String(),
+                'expires_at' => $subscription->expires_at?->toIso8601String(),
             ],
+        ]);
+    }
+
+    /**
+     * Get the authenticated professional's current subscription status and history.
+     */
+    public function currentSubscription(): JsonResponse
+    {
+        $profile = $this->getAuthenticatedProfile();
+        $profile->load(['subscriptions.plan', 'latestSubscription.plan']);
+
+        $latest = $profile->latestSubscription;
+        $daysRemaining = null;
+        if ($latest && $latest->isCurrentlyActive() && $latest->expires_at) {
+            $daysRemaining = max(0, (int) now()->diffInDays($latest->expires_at, false));
+        }
+
+        return response()->json([
+            'has_active_subscription' => $profile->hasActiveSubscription(),
+            'subscription_status' => $profile->subscription_status,
+            'current' => $latest ? [
+                'id' => $latest->id,
+                'status' => $profile->subscription_status,
+                'duration' => $latest->duration,
+                'price' => (float) $latest->price,
+                'starts_at' => $latest->starts_at?->toIso8601String(),
+                'expires_at' => $latest->expires_at?->toIso8601String(),
+                'days_remaining' => $daysRemaining,
+                'plan' => $latest->plan ? [
+                    'id' => $latest->plan->id,
+                    'name' => $latest->plan->name,
+                    'description' => $latest->plan->description,
+                    'features' => $latest->plan->features ?? [],
+                ] : null,
+            ] : null,
+            'history' => $profile->subscriptions->map(fn (ProfessionalSubscription $s) => [
+                'id' => $s->id,
+                'status' => $s->status,
+                'duration' => $s->duration,
+                'price' => (float) $s->price,
+                'starts_at' => $s->starts_at?->toIso8601String(),
+                'expires_at' => $s->expires_at?->toIso8601String(),
+                'plan_name' => $s->plan?->name,
+            ])->values()->all(),
         ]);
     }
 }
