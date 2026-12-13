@@ -29,6 +29,7 @@ class CareRequest extends Model
         'user_id',
         'beneficiary_id',
         'service_id',
+        'profession_id',
         'address_id',
         'assigned_professional_id',
         'urgent',
@@ -66,6 +67,7 @@ class CareRequest extends Model
             'user_id' => 'integer',
             'beneficiary_id' => 'integer',
             'service_id' => 'integer',
+            'profession_id' => 'integer',
             'address_id' => 'integer',
             'assigned_professional_id' => 'integer',
             'urgent' => 'boolean',
@@ -99,6 +101,11 @@ class CareRequest extends Model
         return $this->belongsTo(Service::class);
     }
 
+    public function profession(): BelongsTo
+    {
+        return $this->belongsTo(Profession::class);
+    }
+
     public function address(): BelongsTo
     {
         return $this->belongsTo(Address::class);
@@ -116,7 +123,9 @@ class CareRequest extends Model
 
     public function offers(): HasMany
     {
-        return $this->hasMany(CareRequestOffer::class)->orderByDesc('created_at');
+        return $this->hasMany(CareRequestOffer::class)->orderByDesc(
+            'created_at',
+        );
     }
 
     public function visit(): HasOne

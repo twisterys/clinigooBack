@@ -5,11 +5,11 @@ use App\Http\Controllers\Admin\CareRequestController as AdminCareRequestControll
 use App\Http\Controllers\Admin\CityController as AdminCityController;
 use App\Http\Controllers\Admin\PatientController as AdminPatientController;
 use App\Http\Controllers\Admin\ProfessionalController as AdminProfessionalController;
+use App\Http\Controllers\Admin\ProfessionalSubscriptionController as AdminSubscriptionController;
 use App\Http\Controllers\Admin\ProfessionController as AdminProfessionController;
 use App\Http\Controllers\Admin\ProfessionDocumentController as AdminProfessionDocumentController;
 use App\Http\Controllers\Admin\ServiceController as AdminServiceController;
 use App\Http\Controllers\Admin\SubscriptionPlanController as AdminSubscriptionPlanController;
-use App\Http\Controllers\Admin\ProfessionalSubscriptionController as AdminSubscriptionController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CityController;
 use App\Http\Controllers\Api\Client\AddressController;
@@ -76,8 +76,10 @@ Route::group([
 ], function () {
     Route::get('me', [ProfessionalController::class, 'dossier']);
     Route::get('dossier', [ProfessionalController::class, 'dossier']);
-    Route::put('profile', [ProfessionalController::class, 'updateProfile']);
-    Route::put('sensitive-info', [ProfessionalController::class, 'updateSensitiveInfo']);
+    // POST alias for profile: PHP does not parse multipart bodies on PUT requests,
+    // so avatar uploads from mobile clients must use POST.
+    Route::match(['put', 'post'], 'profile', [ProfessionalController::class, 'updateProfile']);
+    Route::match(['put', 'post'], 'sensitive-info', [ProfessionalController::class, 'updateSensitiveInfo']);
     Route::put('availability', [ProfessionalController::class, 'updateAvailability']);
     Route::post('documents', [ProfessionalController::class, 'uploadDocument']);
     Route::get('documents/{document}/download', [ProfessionalController::class, 'downloadDocument']);

@@ -8,6 +8,7 @@ use App\Enums\ProfessionalHistoryAction;
 use App\Enums\ProfessionalStatus;
 use App\Mail\ProfessionalDocumentReviewedMail;
 use App\Mail\ProfessionalDossierReviewedMail;
+use App\Mail\ProfessionalProfileChangesReviewedMail;
 use App\Models\Profession;
 use App\Models\ProfessionalDecisionHistory;
 use App\Models\ProfessionalDocument;
@@ -121,7 +122,8 @@ class ProfessionalProfileService
             'city' => $profile->city,
             'birthday' => $profile->birthday ? (is_string($profile->birthday) ? $profile->birthday : $profile->birthday->format('Y-m-d')) : null,
             'bio' => $profile->bio,
-            'avatar' => $profile->avatar,
+            'avatar' => ProfessionalProfile::resolveAvatarUrl($profile->avatar),
+            'avatar_url' => ProfessionalProfile::resolveAvatarUrl($profile->avatar),
             'status' => $profile->status->value,
             'status_label' => $profile->status->label(),
             'rejection_reason' => $profile->rejection_reason,
@@ -166,7 +168,7 @@ class ProfessionalProfileService
                 'verified_at' => $d->verified_at?->toIso8601String(),
             ])->values()->all(),
             'document_checklist' => $documentChecklist,
-            'pending_changes' => $profile->pending_data,
+            'pending_changes' => $this->withPendingAvatarUrl($profile->pending_data),
             'history' => $profile->decisionHistories->map(fn (ProfessionalDecisionHistory $h) => [
                 'id' => $h->id,
                 'action' => $h->action->value,
@@ -188,7 +190,9 @@ class ProfessionalProfileService
      */
     public function updateNonSensitiveProfile(ProfessionalProfile $profile, array $data): ProfessionalProfile
     {
-        $fillable = array_intersect_key($data, array_flip(['bio', 'avatar', 'phone']));
+        // Bio and avatar are approval-gated (see updateSensitiveProfile);
+        // only phone (and availability below) may be applied directly.
+        $fillable = array_intersect_key($data, array_flip(['phone']));
         $profile->fill($fillable);
 
         if (isset($data['is_available'])) {
@@ -210,15 +214,16 @@ class ProfessionalProfileService
     }
 
     /**
-     * Update sensitive information (identity, profession, services).
+     * Update sensitive information (identity, profession, services, bio, avatar).
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
     public function updateSensitiveProfile(ProfessionalProfile $profile, array $data): array
     {
-        // If already validated, sensitive changes must be queued in pending_data
-        if ($profile->isValidated()) {
+        // If already validated (or a previous request is still pending review),
+        // sensitive changes must be queued in pending_data for admin approval.
+        if ($profile->isValidated() || $profile->hasPendingChanges()) {
             return $this->requestSensitiveChanges($profile, $data);
         }
 
@@ -258,6 +263,12 @@ class ProfessionalProfileService
             }
             if (isset($data['ID'])) {
                 $profile->id_number = $data['ID'];
+            }
+            if (array_key_exists('bio', $data)) {
+                $profile->bio = $data['bio'];
+            }
+            if (array_key_exists('avatar', $data)) {
+                $profile->avatar = $this->storeDirectAvatar($profile, $data['avatar']);
             }
 
             $profile->save();
@@ -303,6 +314,17 @@ class ProfessionalProfileService
             $pending['profession_name'] = $profession->name;
         }
 
+        if (array_key_exists('bio', $data) && $data['bio'] !== $profile->bio) {
+            $pending['bio'] = $data['bio'];
+        }
+
+        if (array_key_exists('avatar', $data)
+            && ! ($data['avatar'] instanceof UploadedFile) && $data['avatar'] === $profile->avatar) {
+            // Unchanged avatar submitted as a string: nothing to review.
+        } elseif (array_key_exists('avatar', $data)) {
+            $pending['avatar'] = $this->storePendingAvatar($profile, $data['avatar']);
+        }
+
         if (isset($data['services']) && is_array($data['services'])) {
             $targetProfessionId = $pending['profession_id'] ?? $profile->profession_id;
             if (! $targetProfessionId) {
@@ -325,6 +347,20 @@ class ProfessionalProfileService
             $pending['services'] = array_values(array_map('intval', $data['services']));
         }
 
+        // Nothing actually changed (e.g. unchanged bio/avatar resubmitted):
+        // keep the current status instead of queueing an empty review request.
+        if ($pending === [] && empty($profile->pending_data)) {
+            return [
+                'status' => 'updated_directly',
+                'profile' => $profile->fresh(['profession', 'services', 'documents']),
+            ];
+        }
+
+        // Merge with any request already awaiting review so a follow-up
+        // submission does not discard previously queued changes.
+        $statusBefore = $profile->status->value;
+        $pending = array_merge($profile->pending_data ?? [], $pending);
+
         $profile->pending_data = $pending;
         $profile->status = ProfessionalStatus::PendingChanges;
         $profile->save();
@@ -334,7 +370,7 @@ class ProfessionalProfileService
             'Demande de modification d\'informations sensibles soumise pour vérification.',
             ['pending_changes' => $pending],
             null,
-            ProfessionalStatus::Validated->value,
+            $statusBefore,
             ProfessionalStatus::PendingChanges->value
         );
 
@@ -344,6 +380,112 @@ class ProfessionalProfileService
             'pending_changes' => $pending,
             'profile' => $profile->fresh(['profession', 'services', 'documents']),
         ];
+    }
+
+    /**
+     * Add a resolvable avatar_url to pending changes for admin preview.
+     *
+     * @param  array<string, mixed>|null  $pending
+     * @return array<string, mixed>|null
+     */
+    protected function withPendingAvatarUrl(?array $pending): ?array
+    {
+        if (empty($pending) || ! isset($pending['avatar'])) {
+            return $pending;
+        }
+
+        $pending['avatar_url'] = ProfessionalProfile::resolveAvatarUrl($pending['avatar']);
+
+        return $pending;
+    }
+
+    /**
+     * Store an avatar submitted for admin approval and return its storage path.
+     * A previously submitted (still pending) avatar file is discarded.
+     */
+    protected function storePendingAvatar(ProfessionalProfile $profile, mixed $avatar): ?string
+    {
+        $previousPendingAvatar = $profile->pending_data['avatar'] ?? null;
+
+        if ($avatar instanceof UploadedFile) {
+            $path = $avatar->store("professional_avatars/pending/{$profile->id}", 'public');
+            $this->deleteStoredAvatar($previousPendingAvatar);
+
+            return $path;
+        }
+
+        if (is_string($avatar)) {
+            $this->deleteStoredAvatar($previousPendingAvatar);
+
+            return trim($avatar) !== '' ? trim($avatar) : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Store an avatar applied directly (profile not yet validated) and return its path.
+     */
+    protected function storeDirectAvatar(ProfessionalProfile $profile, mixed $avatar): ?string
+    {
+        $previousAvatar = $profile->avatar;
+
+        if ($avatar instanceof UploadedFile) {
+            $path = $avatar->store("professional_avatars/{$profile->id}", 'public');
+            $this->deleteStoredAvatar($previousAvatar);
+
+            return $path;
+        }
+
+        if (is_string($avatar)) {
+            $this->deleteStoredAvatar($previousAvatar);
+
+            return trim($avatar) !== '' ? trim($avatar) : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Move an approved pending avatar to its final location, deleting the previous avatar.
+     */
+    protected function applyPendingAvatar(ProfessionalProfile $profile, ?string $pendingAvatar): ?string
+    {
+        if ($pendingAvatar === null || trim($pendingAvatar) === '') {
+            $this->deleteStoredAvatar($profile->avatar);
+
+            return null;
+        }
+
+        if (str_starts_with($pendingAvatar, 'http://') || str_starts_with($pendingAvatar, 'https://')) {
+            $this->deleteStoredAvatar($profile->avatar);
+
+            return $pendingAvatar;
+        }
+
+        $finalPath = "professional_avatars/{$profile->id}/".basename($pendingAvatar);
+
+        if ($pendingAvatar !== $finalPath && Storage::disk('public')->exists($pendingAvatar)) {
+            Storage::disk('public')->move($pendingAvatar, $finalPath);
+        } else {
+            $finalPath = $pendingAvatar;
+        }
+
+        $this->deleteStoredAvatar($profile->avatar);
+
+        return $finalPath;
+    }
+
+    /**
+     * Delete a locally stored avatar file (external URLs are left untouched).
+     */
+    protected function deleteStoredAvatar(?string $path): void
+    {
+        if ($path === null || trim($path) === '' || str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            return;
+        }
+
+        Storage::disk('public')->delete($path);
     }
 
     /**
@@ -698,6 +840,15 @@ class ProfessionalProfileService
         ?string $reason,
         User $admin,
     ): array {
+        // A profile awaiting review of submitted modifications (bio, avatar,
+        // identity, ...) must be decided via adminReviewSensitiveChanges,
+        // never by validating/rejecting the whole practitioner dossier.
+        if ($profile->hasPendingChanges()) {
+            throw ValidationException::withMessages([
+                'dossier' => ['Ce professionnel a des modifications de profil en attente de revue. Approuvez ou refusez ces modifications au lieu de valider ou rejeter le dossier.'],
+            ]);
+        }
+
         $profession = $this->resolveProfessionModel($profile);
         $profile->loadMissing(['user', 'profession.documents', 'profession.services', 'services', 'documents']);
         $profEnum = HealthcareProfession::fromInput($profile->user?->profession ?? $profession?->slug);
@@ -821,6 +972,35 @@ class ProfessionalProfileService
     }
 
     /**
+     * Queue the approval/rejection email for sensitive profile changes.
+     *
+     * @param  array<string, mixed>  $pending
+     */
+    protected function queueProfileChangesReviewedMail(
+        ProfessionalProfile $profile,
+        string $decision,
+        array $pending,
+        ?string $reason = null,
+    ): void {
+        $user = $profile->user;
+        if (! $user || empty($user->email)) {
+            return;
+        }
+
+        try {
+            Mail::to($user->email)->queue(
+                new ProfessionalProfileChangesReviewedMail($user, $profile, $decision, $pending, $reason)
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Failed to queue professional profile changes review email', [
+                'professional_profile_id' => $profile->id,
+                'decision' => $decision,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
      * Admin: Review and approve/reject sensitive changes request.
      *
      * @return array<string, mixed>
@@ -856,6 +1036,12 @@ class ProfessionalProfileService
                 if (isset($pending['profession_id'])) {
                     $profile->profession_id = $pending['profession_id'];
                 }
+                if (array_key_exists('bio', $pending)) {
+                    $profile->bio = $pending['bio'];
+                }
+                if (array_key_exists('avatar', $pending)) {
+                    $profile->avatar = $this->applyPendingAvatar($profile, $pending['avatar']);
+                }
 
                 if (isset($pending['services']) && is_array($pending['services'])) {
                     $profile->services()->sync($pending['services']);
@@ -875,6 +1061,8 @@ class ProfessionalProfileService
                 );
             });
 
+            $this->queueProfileChangesReviewedMail($profile, 'approve', $pending);
+
             return [
                 'success' => true,
                 'message' => 'Les modifications sensibles ont été appliquées avec succès.',
@@ -889,8 +1077,11 @@ class ProfessionalProfileService
                 ]);
             }
 
+            // Revert: previously validated data remains intact, pending avatar is discarded.
+            $this->deleteStoredAvatar($pending['avatar'] ?? null);
+
             $profile->pending_data = null;
-            $profile->status = ProfessionalStatus::Validated; // previously validated data remains intact!
+            $profile->status = ProfessionalStatus::Validated;
             $profile->save();
 
             $profile->recordHistory(
@@ -901,6 +1092,8 @@ class ProfessionalProfileService
                 ProfessionalStatus::PendingChanges->value,
                 ProfessionalStatus::Validated->value
             );
+
+            $this->queueProfileChangesReviewedMail($profile, 'reject', $pending, $reason);
 
             return [
                 'success' => true,

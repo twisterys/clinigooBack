@@ -16,7 +16,9 @@ use Illuminate\Support\Facades\DB;
 
 class CareRequestController extends Controller
 {
-    public function __construct(protected CareRequestService $careRequestService) {}
+    public function __construct(
+        protected CareRequestService $careRequestService,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -32,17 +34,20 @@ class CareRequestController extends Controller
         $careRequest = $this->careRequestService->store(
             auth()->id(),
             $request->validated(),
-            $request->file('documents', [])
+            $request->file('documents', []),
         );
 
         return response()->json($careRequest, 201);
     }
 
-    public function show(Request $request, CareRequest $careRequest): JsonResponse
-    {
+    public function show(
+        Request $request,
+        CareRequest $careRequest,
+    ): JsonResponse {
         $careRequest->load([
             'documents',
             'service',
+            'profession',
             'beneficiary',
             'address',
             'assignedProfessional.professionalProfile.profession',
@@ -53,9 +58,14 @@ class CareRequestController extends Controller
         return response()->json($careRequest);
     }
 
-    public function update(CareRequestUpdateRequest $request, CareRequest $careRequest): JsonResponse
-    {
-        $careRequest = $this->careRequestService->update($careRequest, $request->validated());
+    public function update(
+        CareRequestUpdateRequest $request,
+        CareRequest $careRequest,
+    ): JsonResponse {
+        $careRequest = $this->careRequestService->update(
+            $careRequest,
+            $request->validated(),
+        );
 
         return response()->json($careRequest);
     }
@@ -63,33 +73,51 @@ class CareRequestController extends Controller
     /**
      * Patient accepts a professional's counter-offer -> assigns the care request.
      */
-    public function acceptOffer(Request $request, CareRequest $careRequest, CareRequestOffer $offer): JsonResponse
-    {
-        if ($careRequest->user_id !== auth()->id() || $offer->care_request_id !== $careRequest->id) {
-            return response()->json(['message' => 'Offre introuvable ou accès refusé.'], 403);
+    public function acceptOffer(
+        Request $request,
+        CareRequest $careRequest,
+        CareRequestOffer $offer,
+    ): JsonResponse {
+        if (
+            $careRequest->user_id !== auth()->id() ||
+            $offer->care_request_id !== $careRequest->id
+        ) {
+            return response()->json(
+                ['message' => 'Offre introuvable ou accès refusé.'],
+                403,
+            );
         }
 
         $result = DB::transaction(function () use ($careRequest, $offer) {
             /** @var CareRequest $locked */
-            $locked = CareRequest::where('id', $careRequest->id)->lockForUpdate()->firstOrFail();
+            $locked = CareRequest::where('id', $careRequest->id)
+                ->lockForUpdate()
+                ->firstOrFail();
             /** @var CareRequestOffer $lockedOffer */
-            $lockedOffer = CareRequestOffer::where('id', $offer->id)->lockForUpdate()->firstOrFail();
+            $lockedOffer = CareRequestOffer::where('id', $offer->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-            if ($locked->assigned_professional_id !== null || $lockedOffer->status !== CareRequestOffer::STATUS_PENDING) {
+            if (
+                $locked->assigned_professional_id !== null ||
+                $lockedOffer->status !== CareRequestOffer::STATUS_PENDING
+            ) {
                 return null;
             }
 
-            $lockedOffer->forceFill([
-                'status' => CareRequestOffer::STATUS_ACCEPTED,
-                'responded_at' => now(),
-            ])->save();
+            $lockedOffer
+                ->forceFill([
+                    'status' => CareRequestOffer::STATUS_ACCEPTED,
+                    'responded_at' => now(),
+                ])
+                ->save();
 
             // Delete all other offers once the patient accepts one
-            $locked->offers()
-                ->where('id', '!=', $lockedOffer->id)
-                ->delete();
+            $locked->offers()->where('id', '!=', $lockedOffer->id)->delete();
 
-            $finalDate = $lockedOffer->proposed_date?->format('Y-m-d') ?? $locked->date?->format('Y-m-d');
+            $finalDate =
+                $lockedOffer->proposed_date?->format('Y-m-d') ??
+                $locked->date?->format('Y-m-d');
             $finalTime = $lockedOffer->proposed_time ?? $locked->time;
             $scheduledAt = $locked->scheduled_at;
             if ($finalDate && $finalTime) {
@@ -100,15 +128,17 @@ class CareRequestController extends Controller
                 }
             }
 
-            $locked->forceFill([
-                'assigned_professional_id' => $lockedOffer->professional_id,
-                'assigned_at' => now(),
-                'agreed_price' => $lockedOffer->proposed_price,
-                'date' => $finalDate,
-                'time' => $finalTime,
-                'scheduled_at' => $scheduledAt,
-                'status' => 'scheduled',
-            ])->save();
+            $locked
+                ->forceFill([
+                    'assigned_professional_id' => $lockedOffer->professional_id,
+                    'assigned_at' => now(),
+                    'agreed_price' => $lockedOffer->proposed_price,
+                    'date' => $finalDate,
+                    'time' => $finalTime,
+                    'scheduled_at' => $scheduledAt,
+                    'status' => 'scheduled',
+                ])
+                ->save();
 
             $visit = Visit::create([
                 'care_request_id' => $locked->id,
@@ -123,12 +153,15 @@ class CareRequestController extends Controller
                 'visit_time' => $finalTime,
                 'scheduled_at' => $scheduledAt,
                 'status' => Visit::STATUS_SCHEDULED,
-                'notes' => $lockedOffer->message ?: ($locked->description ?: $locked->notes),
+                'notes' => $lockedOffer->message ?:
+                    ($locked->description ?:
+                    $locked->notes),
             ]);
 
             $fresh = $locked->fresh([
                 'documents',
                 'service',
+                'profession',
                 'beneficiary',
                 'address',
                 'assignedProfessional.professionalProfile.profession',
@@ -143,9 +176,12 @@ class CareRequestController extends Controller
         });
 
         if (! $result) {
-            return response()->json([
-                'message' => 'Cette offre ne peut plus être acceptée.',
-            ], 409);
+            return response()->json(
+                [
+                    'message' => 'Cette offre ne peut plus être acceptée.',
+                ],
+                409,
+            );
         }
 
         return response()->json([
@@ -158,31 +194,48 @@ class CareRequestController extends Controller
     /**
      * Patient refuses a professional's counter-offer -> care request stays open for re-offer or direct accept.
      */
-    public function refuseOffer(Request $request, CareRequest $careRequest, CareRequestOffer $offer): JsonResponse
-    {
-        if ($careRequest->user_id !== auth()->id() || $offer->care_request_id !== $careRequest->id) {
-            return response()->json(['message' => 'Offre introuvable ou accès refusé.'], 403);
+    public function refuseOffer(
+        Request $request,
+        CareRequest $careRequest,
+        CareRequestOffer $offer,
+    ): JsonResponse {
+        if (
+            $careRequest->user_id !== auth()->id() ||
+            $offer->care_request_id !== $careRequest->id
+        ) {
+            return response()->json(
+                ['message' => 'Offre introuvable ou accès refusé.'],
+                403,
+            );
         }
 
         if ($offer->status !== CareRequestOffer::STATUS_PENDING) {
-            return response()->json([
-                'message' => 'Cette offre a déjà reçu une réponse.',
-            ], 409);
+            return response()->json(
+                [
+                    'message' => 'Cette offre a déjà reçu une réponse.',
+                ],
+                409,
+            );
         }
 
         $validated = $request->validate([
             'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $offer->forceFill([
-            'status' => CareRequestOffer::STATUS_REFUSED,
-            'refusal_reason' => isset($validated['reason']) ? trim((string) $validated['reason']) : null,
-            'responded_at' => now(),
-        ])->save();
+        $offer
+            ->forceFill([
+                'status' => CareRequestOffer::STATUS_REFUSED,
+                'refusal_reason' => isset($validated['reason'])
+                    ? trim((string) $validated['reason'])
+                    : null,
+                'responded_at' => now(),
+            ])
+            ->save();
 
         $careRequest->load([
             'documents',
             'service',
+            'profession',
             'beneficiary',
             'address',
             'assignedProfessional.professionalProfile.profession',

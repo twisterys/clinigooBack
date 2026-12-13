@@ -333,6 +333,9 @@ class ProfessionalController extends Controller
             'full_name' => $profile->full_name,
             'cin' => $profile->id_number,
             'phone' => $profile->phone,
+            'bio' => $profile->bio,
+            'avatar' => ProfessionalProfile::resolveAvatarUrl($profile->avatar),
+            'avatar_url' => ProfessionalProfile::resolveAvatarUrl($profile->avatar),
             'email' => $profile->user?->email,
             'created_at' => $profile->created_at?->format('d/m/Y'),
             'updated_at' => $profile->updated_at?->format('d/m/Y'),
@@ -371,18 +374,29 @@ class ProfessionalController extends Controller
     }
 
     /**
-     * Update non-sensitive profile information (bio, avatar, phone).
+     * Update profile information.
+     *
+     * Phone and availability are applied directly. Bio and avatar are
+     * approval-gated: for an already validated professional they are queued
+     * as pending changes until an admin approves or rejects them.
      */
     public function updateProfile(Request $request): JsonResponse
     {
         $profile = $this->getAuthenticatedProfile();
 
-        $validated = $request->validate([
+        $rules = [
             'bio' => ['nullable', 'string', 'max:2000'],
-            'avatar' => ['nullable', 'string', 'max:500'],
             'phone' => ['nullable', 'string', 'max:50'],
             'is_available' => ['nullable', 'boolean'],
-        ]);
+        ];
+
+        if ($request->hasFile('avatar')) {
+            $rules['avatar'] = ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'];
+        } elseif ($request->filled('avatar')) {
+            $rules['avatar'] = ['nullable', 'string', 'max:500'];
+        }
+
+        $validated = $request->validate($rules);
 
         if (! empty($validated['phone']) && IdentityUniquenessService::isPhoneTaken($validated['phone'], $profile->user_id)) {
             return response()->json([
@@ -391,22 +405,49 @@ class ProfessionalController extends Controller
             ], 422);
         }
 
-        $updated = $this->profileService->updateNonSensitiveProfile($profile, $validated);
+        $directData = array_intersect_key($validated, array_flip(['phone', 'is_available']));
+        if ($directData !== []) {
+            $this->profileService->updateNonSensitiveProfile($profile, $directData);
+        }
+
+        $sensitiveData = [];
+        if (array_key_exists('bio', $validated)) {
+            $sensitiveData['bio'] = $validated['bio'];
+        }
+        if ($request->hasFile('avatar')) {
+            $sensitiveData['avatar'] = $request->file('avatar');
+        } elseif (array_key_exists('avatar', $validated)) {
+            $sensitiveData['avatar'] = $validated['avatar'];
+        }
+
+        if ($sensitiveData !== []) {
+            $result = $this->profileService->updateSensitiveProfile($profile, $sensitiveData);
+            $profile->refresh();
+
+            if (($result['status'] ?? null) === 'pending_verification') {
+                return response()->json([
+                    'message' => 'Vos modifications de profil ont été soumises à la validation administrative. Votre profil actuel reste inchangé jusqu\'à leur approbation.',
+                    'status' => 'pending_verification',
+                    'pending_changes' => $result['pending_changes'] ?? $profile->pending_data,
+                    'profile' => $this->profileService->getDossier($profile),
+                ]);
+            }
+        }
 
         return response()->json([
             'message' => 'Profil mis à jour avec succès.',
-            'profile' => $this->profileService->getDossier($updated),
+            'profile' => $this->profileService->getDossier($profile->fresh()),
         ]);
     }
 
     /**
-     * Update sensitive information (identity, profession, services).
+     * Update sensitive information (identity, profession, services, bio, avatar).
      */
     public function updateSensitiveInfo(Request $request): JsonResponse
     {
         $profile = $this->getAuthenticatedProfile();
 
-        $validated = $request->validate([
+        $rules = [
             'first_name' => ['nullable', 'string', 'max:255'],
             'firstName' => ['nullable', 'string', 'max:255'],
             'last_name' => ['nullable', 'string', 'max:255'],
@@ -417,7 +458,20 @@ class ProfessionalController extends Controller
             'profession_id' => ['nullable', 'integer', 'exists:professions,id'],
             'services' => ['nullable', 'array'],
             'services.*' => ['integer', 'exists:services,id'],
-        ]);
+            'bio' => ['nullable', 'string', 'max:2000'],
+        ];
+
+        if ($request->hasFile('avatar')) {
+            $rules['avatar'] = ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'];
+        } elseif ($request->filled('avatar')) {
+            $rules['avatar'] = ['nullable', 'string', 'max:500'];
+        }
+
+        $validated = $request->validate($rules);
+
+        if ($request->hasFile('avatar')) {
+            $validated['avatar'] = $request->file('avatar');
+        }
 
         $cinInput = $validated['id_number'] ?? $validated['ID'] ?? null;
         if (! empty($cinInput) && IdentityUniquenessService::isCinTaken($cinInput, $profile->user_id)) {

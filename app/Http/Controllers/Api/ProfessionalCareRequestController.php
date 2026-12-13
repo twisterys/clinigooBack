@@ -31,11 +31,12 @@ class ProfessionalCareRequestController extends Controller
         }
 
         /** @var ProfessionalProfile $profile */
-        $profile = $user->professionalProfile()
+        $profile = $user
+            ->professionalProfile()
             ->with(['services', 'profession.services'])
             ->firstOrCreate(
                 ['user_id' => $user->id],
-                ['first_name' => $user->name, 'last_name' => '']
+                ['first_name' => $user->name, 'last_name' => ''],
             );
 
         return [$user, $profile];
@@ -48,8 +49,9 @@ class ProfessionalCareRequestController extends Controller
      *
      * @return Collection<int, Service>
      */
-    protected function resolvedServices(ProfessionalProfile $profile): Collection
-    {
+    protected function resolvedServices(
+        ProfessionalProfile $profile,
+    ): Collection {
         if ($profile->services->isNotEmpty()) {
             return $profile->services;
         }
@@ -66,17 +68,22 @@ class ProfessionalCareRequestController extends Controller
      *
      * @return array<string, mixed>
      */
-    protected function formatForProfessional(CareRequest $cr, int $proUserId): array
-    {
+    protected function formatForProfessional(
+        CareRequest $cr,
+        int $proUserId,
+    ): array {
         $myOffers = $cr->offers
             ->where('professional_id', $proUserId)
             ->sortByDesc('created_at')
             ->values();
 
         $latestOffer = $myOffers->first();
-        $basePrice = (float) ($cr->agreed_price ?? $cr->service?->base_price ?? 0);
+        $basePrice =
+            (float) ($cr->agreed_price ?? ($cr->service?->base_price ?? 0));
 
-        $dob = $cr->beneficiary?->date_of_birth ?? $cr->user?->patientProfile?->birthday;
+        $dob =
+            $cr->beneficiary?->date_of_birth ??
+            $cr->user?->patientProfile?->birthday;
         $age = null;
         $dobFormatted = null;
         if ($dob) {
@@ -89,43 +96,61 @@ class ProfessionalCareRequestController extends Controller
             }
         }
 
-        $gender = $cr->beneficiary?->gender ?? $cr->user?->patientProfile?->sexe;
+        $gender =
+            $cr->beneficiary?->gender ?? $cr->user?->patientProfile?->sexe;
 
         return [
             'id' => $cr->id,
             'uuid' => $cr->uuid,
-            'reference' => $cr->reference ?: 'REQ-'.str_pad((string) $cr->id, 5, '0', STR_PAD_LEFT),
+            'reference' => $cr->reference ?:
+                'REQ-'.str_pad((string) $cr->id, 5, '0', STR_PAD_LEFT),
             'status' => $cr->status,
             'urgent' => (bool) $cr->urgent,
-            'date' => $cr->date?->format('Y-m-d') ?? $cr->scheduled_at?->format('Y-m-d'),
+            'date' => $cr->date?->format('Y-m-d') ??
+                $cr->scheduled_at?->format('Y-m-d'),
             'time' => $cr->time ?? $cr->scheduled_at?->format('H:i'),
             'scheduled_at' => $cr->scheduled_at?->toIso8601String(),
-            'duration_hours' => $cr->duration_hours !== null ? (float) $cr->duration_hours : null,
+            'duration_hours' => $cr->duration_hours !== null
+                    ? (float) $cr->duration_hours
+                    : null,
             'description' => $cr->description,
             'notes' => $cr->notes,
             'base_price' => (float) ($cr->service?->base_price ?? 0),
             'agreed_price' => $cr->agreed_price !== null ? (float) $cr->agreed_price : null,
             'display_price' => $basePrice,
             'is_assigned_to_me' => $cr->assigned_professional_id === $proUserId,
-            'is_available' => $cr->assigned_professional_id === null
-                && in_array($cr->status, ['pending', 'searching'], true),
+            'is_available' => $cr->assigned_professional_id === null &&
+                in_array($cr->status, ['pending', 'searching'], true),
             'assigned_at' => $cr->assigned_at?->toIso8601String(),
             'created_at' => $cr->created_at?->toIso8601String(),
-            'service' => $cr->service ? [
-                'id' => $cr->service->id,
-                'name' => $cr->service->name,
-                'description' => $cr->service->description,
-                'base_price' => (float) ($cr->service->base_price ?? 0),
-                'duration_minutes' => $cr->service->duration_minutes,
-                'icon' => $cr->service->icon,
-            ] : null,
+            'service' => $cr->service
+                ? [
+                    'id' => $cr->service->id,
+                    'name' => $cr->service->name,
+                    'description' => $cr->service->description,
+                    'base_price' => (float) ($cr->service->base_price ?? 0),
+                    'duration_minutes' => $cr->service->duration_minutes,
+                    'icon' => $cr->service->icon,
+                ]
+                : null,
+            'profession_id' => $cr->profession_id,
+            'profession' => $cr->profession
+                ? [
+                    'id' => $cr->profession->id,
+                    'name' => $cr->profession->name,
+                    'slug' => $cr->profession->slug,
+                ]
+                : null,
             'patient' => [
                 'name' => $cr->beneficiary
-                    ? trim("{$cr->beneficiary->first_name} {$cr->beneficiary->last_name}")
-                    : ($cr->user?->name ?? 'Patient'),
+                    ? trim(
+                        "{$cr->beneficiary->first_name} {$cr->beneficiary->last_name}",
+                    )
+                    : $cr->user?->name ?? 'Patient',
                 'phone' => $cr->assigned_professional_id === $proUserId
-                    ? ($cr->beneficiary?->phone ?? $cr->user?->patientProfile?->phone)
-                    : null,
+                        ? $cr->beneficiary?->phone ??
+                            $cr->user?->patientProfile?->phone
+                        : null,
                 'gender' => $gender,
                 'date_of_birth' => $dobFormatted,
                 'age' => $age,
@@ -138,20 +163,33 @@ class ProfessionalCareRequestController extends Controller
                 'line' => $cr->address_line ?? $cr->address?->address_line,
                 'city' => $cr->city ?? $cr->address?->city,
                 'instructions' => $cr->address_instructions ?? $cr->address?->instructions,
-                'latitude' => ($lat = $cr->latitude ?? $cr->address?->latitude) !== null ? (float) $lat : null,
-                'longitude' => ($lng = $cr->longitude ?? $cr->address?->longitude) !== null ? (float) $lng : null,
+                'latitude' => ($lat = $cr->latitude ?? $cr->address?->latitude) !== null
+                        ? (float) $lat
+                        : null,
+                'longitude' => ($lng = $cr->longitude ?? $cr->address?->longitude) !== null
+                        ? (float) $lng
+                        : null,
             ],
             'documents' => $cr->relationLoaded('documents')
-                ? $cr->documents->map(fn ($doc) => [
-                    'id' => $doc->id,
-                    'original_name' => $doc->original_name,
-                    'mime_type' => $doc->mime_type,
-                    'file_size' => $doc->file_size,
-                    'url' => $doc->url,
-                ])->values()->all()
+                ? $cr->documents
+                    ->map(
+                        fn ($doc) => [
+                            'id' => $doc->id,
+                            'original_name' => $doc->original_name,
+                            'mime_type' => $doc->mime_type,
+                            'file_size' => $doc->file_size,
+                            'url' => $doc->url,
+                        ],
+                    )
+                    ->values()
+                    ->all()
                 : [],
-            'my_latest_offer' => $latestOffer ? $this->formatOffer($latestOffer) : null,
-            'my_offers' => $myOffers->map(fn (CareRequestOffer $o) => $this->formatOffer($o))->all(),
+            'my_latest_offer' => $latestOffer
+                ? $this->formatOffer($latestOffer)
+                : null,
+            'my_offers' => $myOffers
+                ->map(fn (CareRequestOffer $o) => $this->formatOffer($o))
+                ->all(),
         ];
     }
 
@@ -189,7 +227,14 @@ class ProfessionalCareRequestController extends Controller
         $monthEnd = Carbon::now()->endOfMonth();
 
         // 1. Upcoming care requests assigned to this professional
-        $upcoming = CareRequest::with(['service', 'beneficiary', 'address', 'user', 'offers'])
+        $upcoming = CareRequest::with([
+            'service',
+            'profession',
+            'beneficiary',
+            'address',
+            'user',
+            'offers',
+        ])
             ->where('assigned_professional_id', $user->id)
             ->whereIn('status', ['scheduled', 'confirmed', 'in_progress'])
             ->where(function ($q) use ($today) {
@@ -204,12 +249,21 @@ class ProfessionalCareRequestController extends Controller
         // 2. Monthly revenue (sum of agreed_price or service base_price for assigned/completed care requests this month)
         $monthlyAssigned = CareRequest::with('service')
             ->where('assigned_professional_id', $user->id)
-            ->whereIn('status', ['scheduled', 'confirmed', 'in_progress', 'completed'])
-            ->whereBetween(DB::raw('COALESCE(assigned_at, created_at)'), [$monthStart, $monthEnd])
+            ->whereIn('status', [
+                'scheduled',
+                'confirmed',
+                'in_progress',
+                'completed',
+            ])
+            ->whereBetween(DB::raw('COALESCE(assigned_at, created_at)'), [
+                $monthStart,
+                $monthEnd,
+            ])
             ->get();
 
         $monthlyRevenue = $monthlyAssigned->sum(
-            fn (CareRequest $cr) => (float) ($cr->agreed_price ?? $cr->service?->base_price ?? 0)
+            fn (CareRequest $cr) => (float) ($cr->agreed_price ??
+                ($cr->service?->base_price ?? 0)),
         );
 
         // 3. Pending (available matching) care requests count
@@ -221,7 +275,10 @@ class ProfessionalCareRequestController extends Controller
                 ->count();
 
         // 4. Today's care requests (matching available today + my assigned today)
-        $todayRequestsCount = CareRequest::where(function ($q) use ($user, $serviceIds) {
+        $todayRequestsCount = CareRequest::where(function ($q) use (
+            $user,
+            $serviceIds,
+        ) {
             $q->where('assigned_professional_id', $user->id);
             if (! empty($serviceIds)) {
                 $q->orWhere(function ($sub) use ($serviceIds) {
@@ -239,7 +296,14 @@ class ProfessionalCareRequestController extends Controller
             ->count();
 
         // 5. Recent care requests (available matching + my assigned, newest first)
-        $recent = CareRequest::with(['service', 'beneficiary', 'address', 'user', 'offers'])
+        $recent = CareRequest::with([
+            'service',
+            'profession',
+            'beneficiary',
+            'address',
+            'user',
+            'offers',
+        ])
             ->where(function ($q) use ($user, $serviceIds) {
                 $q->where('assigned_professional_id', $user->id);
                 if (! empty($serviceIds)) {
@@ -256,7 +320,12 @@ class ProfessionalCareRequestController extends Controller
 
         return response()->json([
             'upcoming_care_requests' => $upcoming
-                ->map(fn (CareRequest $cr) => $this->formatForProfessional($cr, $user->id))
+                ->map(
+                    fn (CareRequest $cr) => $this->formatForProfessional(
+                        $cr,
+                        $user->id,
+                    ),
+                )
                 ->values()
                 ->all(),
             'stats' => [
@@ -265,13 +334,23 @@ class ProfessionalCareRequestController extends Controller
                 'pending_requests' => $pendingCount,
             ],
             'recent_care_requests' => $recent
-                ->map(fn (CareRequest $cr) => $this->formatForProfessional($cr, $user->id))
+                ->map(
+                    fn (CareRequest $cr) => $this->formatForProfessional(
+                        $cr,
+                        $user->id,
+                    ),
+                )
                 ->values()
                 ->all(),
-            'services' => $resolvedServices->map(fn ($s) => [
-                'id' => $s->id,
-                'name' => $s->name,
-            ])->values()->all(),
+            'services' => $resolvedServices
+                ->map(
+                    fn ($s) => [
+                        'id' => $s->id,
+                        'name' => $s->name,
+                    ],
+                )
+                ->values()
+                ->all(),
         ]);
     }
 
@@ -287,7 +366,14 @@ class ProfessionalCareRequestController extends Controller
         $serviceId = $request->query('service_id');
         $date = $request->query('date');
 
-        $query = CareRequest::with(['service', 'beneficiary', 'address', 'user', 'offers'])
+        $query = CareRequest::with([
+            'service',
+            'profession',
+            'beneficiary',
+            'address',
+            'user',
+            'offers',
+        ])
             ->orderByDesc('urgent')
             ->orderByDesc('created_at');
 
@@ -312,7 +398,8 @@ class ProfessionalCareRequestController extends Controller
                     'services' => [],
                 ]);
             }
-            $query->whereNull('assigned_professional_id')
+            $query
+                ->whereNull('assigned_professional_id')
                 ->whereIn('status', ['pending', 'searching'])
                 ->whereIn('service_id', $serviceIds);
         }
@@ -321,10 +408,17 @@ class ProfessionalCareRequestController extends Controller
             $query->where('service_id', (int) $serviceId);
         }
 
+        $professionId = $request->query('profession_id');
+        if (! empty($professionId) && is_numeric($professionId)) {
+            $query->where('profession_id', (int) $professionId);
+        }
+
         if (! empty($date)) {
             $query->where(function ($q) use ($date) {
-                $q->whereDate('date', $date)
-                    ->orWhereDate('scheduled_at', $date);
+                $q->whereDate('date', $date)->orWhereDate(
+                    'scheduled_at',
+                    $date,
+                );
             });
         }
 
@@ -332,13 +426,23 @@ class ProfessionalCareRequestController extends Controller
 
         return response()->json([
             'data' => $items
-                ->map(fn (CareRequest $cr) => $this->formatForProfessional($cr, $user->id))
+                ->map(
+                    fn (CareRequest $cr) => $this->formatForProfessional(
+                        $cr,
+                        $user->id,
+                    ),
+                )
                 ->values()
                 ->all(),
-            'services' => $resolvedServices->map(fn ($s) => [
-                'id' => $s->id,
-                'name' => $s->name,
-            ])->values()->all(),
+            'services' => $resolvedServices
+                ->map(
+                    fn ($s) => [
+                        'id' => $s->id,
+                        'name' => $s->name,
+                    ],
+                )
+                ->values()
+                ->all(),
         ]);
     }
 
@@ -351,20 +455,32 @@ class ProfessionalCareRequestController extends Controller
         $serviceIds = $this->resolvedServices($profile)->pluck('id')->all();
 
         $isMine = $careRequest->assigned_professional_id === $user->id;
-        $isAvailableToMe = $careRequest->assigned_professional_id === null
-            && in_array($careRequest->status, ['pending', 'searching'], true)
-            && in_array($careRequest->service_id, $serviceIds, true);
+        $isAvailableToMe =
+            $careRequest->assigned_professional_id === null &&
+            in_array($careRequest->status, ['pending', 'searching'], true) &&
+            in_array($careRequest->service_id, $serviceIds, true);
 
         if (! $isMine && ! $isAvailableToMe) {
-            return response()->json([
-                'message' => 'Cette demande n\'est plus disponible ou a déjà été prise en charge par un autre professionnel.',
-            ], 403);
+            return response()->json(
+                [
+                    'message' => 'Cette demande n\'est plus disponible ou a déjà été prise en charge par un autre professionnel.',
+                ],
+                403,
+            );
         }
 
-        $careRequest->load(['service', 'beneficiary', 'address', 'user.patientProfile', 'offers', 'documents']);
+        $careRequest->load([
+            'service',
+            'profession',
+            'beneficiary',
+            'address',
+            'user.patientProfile',
+            'offers',
+            'documents',
+        ]);
 
         return response()->json(
-            $this->formatForProfessional($careRequest, $user->id)
+            $this->formatForProfessional($careRequest, $user->id),
         );
     }
 
@@ -378,9 +494,12 @@ class ProfessionalCareRequestController extends Controller
         $serviceIds = $this->resolvedServices($profile)->pluck('id')->all();
 
         if (! in_array($careRequest->service_id, $serviceIds, true)) {
-            return response()->json([
-                'message' => 'Cette prestation ne fait pas partie de vos services autorisés.',
-            ], 403);
+            return response()->json(
+                [
+                    'message' => 'Cette prestation ne fait pas partie de vos services autorisés.',
+                ],
+                403,
+            );
         }
 
         $result = DB::transaction(function () use ($careRequest, $user) {
@@ -429,52 +548,72 @@ class ProfessionalCareRequestController extends Controller
         });
 
         if (! $result) {
-            return response()->json([
-                'message' => 'Cette demande n\'est plus disponible pour une acceptation.',
-            ], 409);
+            return response()->json(
+                [
+                    'message' => 'Cette demande n\'est plus disponible pour une acceptation.',
+                ],
+                409,
+            );
         }
 
-        return response()->json([
-            'message' => 'Votre acceptation a été envoyée au patient pour confirmation.',
-            'offer' => $this->formatOffer($result['offer']),
-            'care_request' => $this->formatForProfessional($result['care_request'], $user->id),
-        ], 201);
+        return response()->json(
+            [
+                'message' => 'Votre acceptation a été envoyée au patient pour confirmation.',
+                'offer' => $this->formatOffer($result['offer']),
+                'care_request' => $this->formatForProfessional(
+                    $result['care_request'],
+                    $user->id,
+                ),
+            ],
+            201,
+        );
     }
 
     /**
      * Submit a counter-offer (price, optional date/time, and message) to the patient.
      * If a previous offer was refused, the professional can re-offer.
      */
-    public function makeOffer(Request $request, CareRequest $careRequest): JsonResponse
-    {
+    public function makeOffer(
+        Request $request,
+        CareRequest $careRequest,
+    ): JsonResponse {
         [$user, $profile] = $this->authenticatedProfessional();
         $serviceIds = $this->resolvedServices($profile)->pluck('id')->all();
 
         if (! in_array($careRequest->service_id, $serviceIds, true)) {
-            return response()->json([
-                'message' => 'Cette prestation ne fait pas partie de vos services autorisés.',
-            ], 403);
+            return response()->json(
+                [
+                    'message' => 'Cette prestation ne fait pas partie de vos services autorisés.',
+                ],
+                403,
+            );
         }
 
         if (
             $careRequest->assigned_professional_id !== null ||
             ! in_array($careRequest->status, ['pending', 'searching'], true)
         ) {
-            return response()->json([
-                'message' => 'Cette demande n\'est plus disponible pour une offre.',
-            ], 409);
+            return response()->json(
+                [
+                    'message' => 'Cette demande n\'est plus disponible pour une offre.',
+                ],
+                409,
+            );
         }
 
-        $validated = $request->validate([
-            'proposed_price' => ['required', 'numeric', 'min:0'],
-            'proposed_date' => ['nullable', 'date'],
-            'proposed_time' => ['nullable', 'string', 'max:20'],
-            'message' => ['nullable', 'string', 'max:1000'],
-        ], [
-            'proposed_price.required' => 'Veuillez proposer un tarif (en MAD).',
-            'proposed_price.numeric' => 'Le tarif proposé doit être un nombre valide.',
-            'proposed_price.min' => 'Le tarif proposé ne peut pas être négatif.',
-        ]);
+        $validated = $request->validate(
+            [
+                'proposed_price' => ['required', 'numeric', 'min:0'],
+                'proposed_date' => ['nullable', 'date'],
+                'proposed_time' => ['nullable', 'string', 'max:20'],
+                'message' => ['nullable', 'string', 'max:1000'],
+            ],
+            [
+                'proposed_price.required' => 'Veuillez proposer un tarif (en MAD).',
+                'proposed_price.numeric' => 'Le tarif proposé doit être un nombre valide.',
+                'proposed_price.min' => 'Le tarif proposé ne peut pas être négatif.',
+            ],
+        );
 
         // Supersede any existing pending offer from this same professional
         CareRequestOffer::where('care_request_id', $careRequest->id)
@@ -489,18 +628,35 @@ class ProfessionalCareRequestController extends Controller
             'care_request_id' => $careRequest->id,
             'professional_id' => $user->id,
             'proposed_price' => (float) $validated['proposed_price'],
-            'proposed_date' => $validated['proposed_date'] ?? $careRequest->date?->format('Y-m-d'),
+            'proposed_date' => $validated['proposed_date'] ??
+                $careRequest->date?->format('Y-m-d'),
             'proposed_time' => $validated['proposed_time'] ?? $careRequest->time,
-            'message' => isset($validated['message']) ? trim((string) $validated['message']) : null,
+            'message' => isset($validated['message'])
+                ? trim((string) $validated['message'])
+                : null,
             'status' => CareRequestOffer::STATUS_PENDING,
         ]);
 
-        $careRequest->load(['service', 'beneficiary', 'address', 'user.patientProfile', 'offers', 'documents']);
+        $careRequest->load([
+            'service',
+            'profession',
+            'beneficiary',
+            'address',
+            'user.patientProfile',
+            'offers',
+            'documents',
+        ]);
 
-        return response()->json([
-            'message' => 'Votre offre a été envoyée au patient.',
-            'offer' => $this->formatOffer($offer),
-            'care_request' => $this->formatForProfessional($careRequest, $user->id),
-        ], 201);
+        return response()->json(
+            [
+                'message' => 'Votre offre a été envoyée au patient.',
+                'offer' => $this->formatOffer($offer),
+                'care_request' => $this->formatForProfessional(
+                    $careRequest,
+                    $user->id,
+                ),
+            ],
+            201,
+        );
     }
 }

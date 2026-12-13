@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Api\Client;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\DB;
 
 class CareRequestStoreRequest extends FormRequest
 {
@@ -20,7 +21,10 @@ class CareRequestStoreRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $serviceId = $this->input('serviceId') ?? $this->input('service_id');
-        $beneficiaryId = $this->input('beneficiaryId') ?? $this->input('beneficiary_id');
+        $professionId =
+            $this->input('professionId') ?? $this->input('profession_id');
+        $beneficiaryId =
+            $this->input('beneficiaryId') ?? $this->input('beneficiary_id');
         $addressId = $this->input('addressId') ?? $this->input('address_id');
         // $durationHours = $this->input('durationHours') ?? $this->input('duration_hours');
         // $freeMobility = $this->input('free_mobility') ?? $this->input('freeMobility');
@@ -44,9 +48,14 @@ class CareRequestStoreRequest extends FormRequest
 
         $this->merge([
             'service_id' => $serviceId !== null ? (int) $serviceId : null,
+            'profession_id' => $professionId !== null && $professionId !== ''
+                    ? (int) $professionId
+                    : null,
             'beneficiary_id' => $beneficiaryId !== null ? (int) $beneficiaryId : null,
             'address_id' => $addressId !== null ? (int) $addressId : null,
-            'urgent' => $urgent !== null ? filter_var($urgent, FILTER_VALIDATE_BOOLEAN) : null,
+            'urgent' => $urgent !== null
+                    ? filter_var($urgent, FILTER_VALIDATE_BOOLEAN)
+                    : null,
             'description' => $description,
             'evaluation' => null,
             'notes' => $description,
@@ -66,7 +75,12 @@ class CareRequestStoreRequest extends FormRequest
     {
         return [
             'service_id' => ['required', 'integer', 'exists:services,id'],
-            'beneficiary_id' => ['required', 'integer', 'exists:beneficiaries,id'],
+            'profession_id' => ['nullable', 'integer', 'exists:professions,id'],
+            'beneficiary_id' => [
+                'required',
+                'integer',
+                'exists:beneficiaries,id',
+            ],
             'address_id' => ['nullable', 'integer', 'exists:addresses,id'],
             'address' => ['nullable', 'array'],
             'address.latitude' => ['required_with:address'],
@@ -93,18 +107,59 @@ class CareRequestStoreRequest extends FormRequest
     public function withValidator($validator): void
     {
         $validator->after(function ($validator) {
-            $urgent = filter_var($this->input('urgent'), FILTER_VALIDATE_BOOLEAN);
+            $urgent = filter_var(
+                $this->input('urgent'),
+                FILTER_VALIDATE_BOOLEAN,
+            );
 
             if ($urgent) {
                 if ($this->input('date') !== null) {
-                    $validator->errors()->add('date', 'The date field must be null when urgent is true.');
+                    $validator
+                        ->errors()
+                        ->add(
+                            'date',
+                            'The date field must be null when urgent is true.',
+                        );
                 }
                 if ($this->input('time') !== null) {
-                    $validator->errors()->add('time', 'The time field must be null when urgent is true.');
+                    $validator
+                        ->errors()
+                        ->add(
+                            'time',
+                            'The time field must be null when urgent is true.',
+                        );
                 }
             }
-            if (empty($this->input('address_id')) && empty($this->input('address'))) {
-                $validator->errors()->add('address_id', 'Either addressId or address object (latitude and longitude) must be provided.');
+            if (
+                empty($this->input('address_id')) &&
+                empty($this->input('address'))
+            ) {
+                $validator
+                    ->errors()
+                    ->add(
+                        'address_id',
+                        'Either addressId or address object (latitude and longitude) must be provided.',
+                    );
+            }
+            if (
+                ! empty($this->input('profession_id')) &&
+                ! empty($this->input('service_id'))
+            ) {
+                $pairExists = DB::table('profession_service')
+                    ->where('service_id', (int) $this->input('service_id'))
+                    ->where(
+                        'profession_id',
+                        (int) $this->input('profession_id'),
+                    )
+                    ->exists();
+                if (! $pairExists) {
+                    $validator
+                        ->errors()
+                        ->add(
+                            'profession_id',
+                            'La profession sélectionnée n\'est pas associée à ce service.',
+                        );
+                }
             }
         });
     }

@@ -18,8 +18,14 @@ class CareRequestService
      */
     public function dataTable(array $filters = []): mixed
     {
-        $query = CareRequest::with(['service', 'beneficiary', 'user.patientProfile', 'address', 'documents'])
-            ->latest('id');
+        $query = CareRequest::with([
+            'service',
+            'profession',
+            'beneficiary',
+            'user.patientProfile',
+            'address',
+            'documents',
+        ])->latest('id');
 
         if (! empty($filters['status']) && $filters['status'] !== 'all') {
             $status = $filters['status'];
@@ -34,13 +40,25 @@ class CareRequestService
             }
         }
 
-        if (isset($filters['urgent']) && $filters['urgent'] !== '' && $filters['urgent'] !== 'all') {
+        if (
+            isset($filters['urgent']) &&
+            $filters['urgent'] !== '' &&
+            $filters['urgent'] !== 'all'
+        ) {
             $isUrgent = filter_var($filters['urgent'], FILTER_VALIDATE_BOOLEAN);
             $query->where('urgent', $isUrgent);
         }
 
         if (! empty($filters['user_id'])) {
             $query->where('user_id', $filters['user_id']);
+        }
+
+        if (! empty($filters['profession_id'])) {
+            $query->where('profession_id', (int) $filters['profession_id']);
+        }
+
+        if (! empty($filters['service_id'])) {
+            $query->where('service_id', (int) $filters['service_id']);
         }
 
         return DataTables::of($query)
@@ -55,15 +73,30 @@ class CareRequestService
                             ->orWhere('notes', 'like', "%{$search}%")
                             ->orWhere('description', 'like', "%{$search}%")
                             ->orWhereHas('user', function ($uq) use ($search) {
-                                $uq->where('name', 'like', "%{$search}%")
-                                    ->orWhere('email', 'like', "%{$search}%");
+                                $uq->where(
+                                    'name',
+                                    'like',
+                                    "%{$search}%",
+                                )->orWhere('email', 'like', "%{$search}%");
                             })
-                            ->orWhereHas('beneficiary', function ($bq) use ($search) {
-                                $bq->where('first_name', 'like', "%{$search}%")
-                                    ->orWhere('last_name', 'like', "%{$search}%");
+                            ->orWhereHas('beneficiary', function ($bq) use (
+                                $search,
+                            ) {
+                                $bq->where(
+                                    'first_name',
+                                    'like',
+                                    "%{$search}%",
+                                )->orWhere('last_name', 'like', "%{$search}%");
                             })
-                            ->orWhereHas('service', function ($sq) use ($search) {
+                            ->orWhereHas('service', function ($sq) use (
+                                $search,
+                            ) {
                                 $sq->where('name', 'like', "%{$search}%");
+                            })
+                            ->orWhereHas('profession', function ($pq) use (
+                                $search,
+                            ) {
+                                $pq->where('name', 'like', "%{$search}%");
                             });
                     });
                 }
@@ -87,10 +120,13 @@ class CareRequestService
 
         $total = CareRequest::count();
 
-        $pending = ($rawCounts['pending'] ?? 0) + ($rawCounts['searching'] ?? 0);
-        $matched = ($rawCounts['matched'] ?? 0) + ($rawCounts['confirmed'] ?? 0);
+        $pending =
+            ($rawCounts['pending'] ?? 0) + ($rawCounts['searching'] ?? 0);
+        $matched =
+            ($rawCounts['matched'] ?? 0) + ($rawCounts['confirmed'] ?? 0);
         $scheduled = $rawCounts['scheduled'] ?? 0;
-        $inProgress = ($rawCounts['in_progress'] ?? 0) + ($rawCounts['inprogress'] ?? 0);
+        $inProgress =
+            ($rawCounts['in_progress'] ?? 0) + ($rawCounts['inprogress'] ?? 0);
         $completed = $rawCounts['completed'] ?? 0;
         $cancelled = $rawCounts['cancelled'] ?? 0;
 
@@ -110,15 +146,24 @@ class CareRequestService
      */
     public function find(int|string $id): CareRequest
     {
-        return CareRequest::with(['service', 'beneficiary', 'user.patientProfile', 'address', 'documents'])
-            ->findOrFail($id);
+        return CareRequest::with([
+            'service',
+            'profession',
+            'beneficiary',
+            'user.patientProfile',
+            'address',
+            'documents',
+        ])->findOrFail($id);
     }
 
     /**
      * Update the status of a care request.
      */
-    public function updateStatus(CareRequest $careRequest, string $status, ?string $notes = null): CareRequest
-    {
+    public function updateStatus(
+        CareRequest $careRequest,
+        string $status,
+        ?string $notes = null,
+    ): CareRequest {
         $updates = ['status' => $status];
         if ($notes !== null) {
             $updates['notes'] = $notes;
@@ -129,7 +174,14 @@ class CareRequestService
 
         $careRequest->update($updates);
 
-        return $careRequest->fresh(['service', 'beneficiary', 'user.patientProfile', 'address', 'documents']);
+        return $careRequest->fresh([
+            'service',
+            'profession',
+            'beneficiary',
+            'user.patientProfile',
+            'address',
+            'documents',
+        ]);
     }
 
     /**
@@ -145,7 +197,14 @@ class CareRequestService
      */
     public function getForUser(int $userId): Collection
     {
-        return CareRequest::with(['documents', 'service', 'beneficiary', 'address','offers.professional'])
+        return CareRequest::with([
+            'documents',
+            'service',
+            'profession',
+            'beneficiary',
+            'address',
+            'offers.professional',
+        ])
             ->where('user_id', $userId)
             ->get();
     }
@@ -155,8 +214,11 @@ class CareRequestService
      *
      * @param  UploadedFile[]  $documents
      */
-    public function store(int $userId, array $data, array $documents = []): CareRequest
-    {
+    public function store(
+        int $userId,
+        array $data,
+        array $documents = [],
+    ): CareRequest {
         return DB::transaction(function () use ($userId, $data, $documents) {
             $data['user_id'] = $userId;
 
@@ -183,17 +245,32 @@ class CareRequestService
                 $data['scheduled_at'] = now();
             } elseif (! empty($data['date'])) {
                 $timeStr = ! empty($data['time']) ? $data['time'] : '00:00';
-                $data['scheduled_at'] = Carbon::parse($data['date'].' '.$timeStr);
+                $data['scheduled_at'] = Carbon::parse(
+                    $data['date'].' '.$timeStr,
+                );
             }
 
+            $data['profession_id'] = $this->resolveProfessionId(
+                $data['service_id'] ?? null,
+                $data['profession_id'] ?? null,
+            );
+
             // Remove non-model attributes
-            $modelData = collect($data)->except(['address', 'documents'])->toArray();
+            $modelData = collect($data)
+                ->except(['address', 'documents'])
+                ->toArray();
 
             $careRequest = CareRequest::create($modelData);
 
             $this->uploadDocuments($careRequest, $documents);
 
-            return $careRequest->load(['documents', 'service', 'beneficiary', 'address']);
+            return $careRequest->load([
+                'documents',
+                'service',
+                'profession',
+                'beneficiary',
+                'address',
+            ]);
         });
     }
 
@@ -204,6 +281,18 @@ class CareRequestService
     {
         if (isset($data['description'])) {
             $data['notes'] = $data['description'];
+        }
+
+        // Keep profession_id in sync with the service: an explicitly provided
+        // profession wins, otherwise derive it from the (new) service.
+        if (
+            array_key_exists('service_id', $data) ||
+            array_key_exists('profession_id', $data)
+        ) {
+            $data['profession_id'] = $this->resolveProfessionId(
+                $data['service_id'] ?? $careRequest->service_id,
+                $data['profession_id'] ?? null,
+            );
         }
 
         if (($data['status'] ?? null) === 'cancelled') {
@@ -222,7 +311,39 @@ class CareRequestService
                 ]);
         }
 
-        return $careRequest->load(['documents', 'service', 'beneficiary', 'address']);
+        return $careRequest->load([
+            'documents',
+            'service',
+            'profession',
+            'beneficiary',
+            'address',
+        ]);
+    }
+
+    /**
+     * Resolve the profession for a care request: the explicitly provided
+     * profession when present, otherwise the first profession linked to
+     * the service (earliest profession_service pivot row).
+     */
+    protected function resolveProfessionId(
+        mixed $serviceId,
+        mixed $professionId,
+    ): ?int {
+        if (! empty($professionId)) {
+            return (int) $professionId;
+        }
+
+        if (empty($serviceId)) {
+            return null;
+        }
+
+        $derived = DB::table('profession_service')
+            ->where('service_id', (int) $serviceId)
+            ->orderBy('created_at')
+            ->orderBy('profession_id')
+            ->value('profession_id');
+
+        return $derived !== null ? (int) $derived : null;
     }
 
     /**
@@ -230,8 +351,10 @@ class CareRequestService
      *
      * @param  UploadedFile[]  $documents
      */
-    public function uploadDocuments(CareRequest $careRequest, array $documents): void
-    {
+    public function uploadDocuments(
+        CareRequest $careRequest,
+        array $documents,
+    ): void {
         foreach ($documents as $file) {
             if ($file instanceof UploadedFile && $file->isValid()) {
                 $path = $file->store('care_requests/documents', 'public');

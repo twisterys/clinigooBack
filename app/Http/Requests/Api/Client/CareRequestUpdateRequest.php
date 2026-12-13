@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Api\Client;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\DB;
 
 class CareRequestUpdateRequest extends FormRequest
 {
@@ -15,16 +16,65 @@ class CareRequestUpdateRequest extends FormRequest
     }
 
     /**
+     * Prepare inputs for validation.
+     */
+    protected function prepareForValidation(): void
+    {
+        $professionId =
+            $this->input('professionId') ?? $this->input('profession_id');
+
+        if ($professionId !== null) {
+            $this->merge([
+                'profession_id' => $professionId !== '' ? (int) $professionId : null,
+            ]);
+        }
+    }
+
+    /**
      * Get the validation rules that apply to the request.
      */
     public function rules(): array
     {
         return [
-            'beneficiary_id' => ['required', 'integer', 'exists:beneficiaries,id'],
+            'beneficiary_id' => [
+                'required',
+                'integer',
+                'exists:beneficiaries,id',
+            ],
             'service_id' => ['required', 'integer', 'exists:services,id'],
+            'profession_id' => ['nullable', 'integer', 'exists:professions,id'],
             'address_id' => ['nullable', 'integer', 'exists:addresses,id'],
             'scheduled_at' => ['required'],
             'notes' => ['nullable', 'string'],
         ];
+    }
+
+    /**
+     * Configure the validator instance.
+     */
+    public function withValidator($validator): void
+    {
+        $validator->after(function ($validator) {
+            if (
+                ! empty($this->input('profession_id')) &&
+                ! empty($this->input('service_id'))
+            ) {
+                $pairExists = DB::table('profession_service')
+                    ->where('service_id', (int) $this->input('service_id'))
+                    ->where(
+                        'profession_id',
+                        (int) $this->input('profession_id'),
+                    )
+                    ->exists();
+                if (! $pairExists) {
+                    $validator
+                        ->errors()
+                        ->add(
+                            'profession_id',
+                            'La profession sélectionnée n\'est pas associée à ce service.',
+                        );
+                }
+            }
+        });
     }
 }

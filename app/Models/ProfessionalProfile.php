@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * @property int $id
@@ -35,6 +36,7 @@ use Illuminate\Support\Carbon;
  * @property array<string, mixed>|null $pending_data
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property-read string|null $avatar_url
  * @property-read string $full_name
  * @property-read string|null $professional_id
  * @property-read bool $is_validated
@@ -91,6 +93,7 @@ class ProfessionalProfile extends Model
      */
     protected $appends = [
         'full_name',
+        'avatar_url',
         'professional_id',
         'is_validated',
         'is_eligible',
@@ -224,6 +227,29 @@ class ProfessionalProfile extends Model
         return Attribute::make(
             get: fn (?string $value, array $attributes) => $attributes['id_number'] ?? $value,
             set: fn (?string $value) => ['id_number' => $value],
+        );
+    }
+
+    /**
+     * Resolve a stored avatar (local storage path or external URL) to a public URL.
+     */
+    public static function resolveAvatarUrl(?string $avatar): ?string
+    {
+        if ($avatar === null || trim($avatar) === '') {
+            return null;
+        }
+
+        if (str_starts_with($avatar, 'http://') || str_starts_with($avatar, 'https://')) {
+            return $avatar;
+        }
+
+        return Storage::disk('public')->url($avatar);
+    }
+
+    protected function avatarUrl(): Attribute
+    {
+        return Attribute::make(
+            get: fn () => self::resolveAvatarUrl($this->attributes['avatar'] ?? null),
         );
     }
 
