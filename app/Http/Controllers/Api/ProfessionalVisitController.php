@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Visit;
+use App\Models\VisitReview;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -40,6 +41,28 @@ class ProfessionalVisitController extends Controller
         }
 
         $gender = $visit->beneficiary?->gender ?? $visit->patient?->patientProfile?->sexe;
+        $dobFormatted = null;
+        if ($dob) {
+            try {
+                $dobFormatted = Carbon::parse($dob)->format('Y-m-d');
+            } catch (\Throwable) {
+                $dobFormatted = null;
+            }
+        }
+
+        $documents = ($cr && $cr->relationLoaded('documents'))
+            ? $cr->documents->map(fn ($doc) => [
+                'id' => $doc->id,
+                'original_name' => $doc->original_name,
+                'mime_type' => $doc->mime_type,
+                'file_size' => $doc->file_size,
+                'url' => $doc->url,
+            ])->values()->all()
+            : [];
+
+        $myReview = $visit->relationLoaded('reviews')
+            ? $visit->reviews->firstWhere('reviewer_role', VisitReview::ROLE_PROFESSIONAL)
+            : null;
 
         return [
             'id' => $visit->id,
@@ -47,10 +70,23 @@ class ProfessionalVisitController extends Controller
             'care_request_offer_id' => $visit->care_request_offer_id,
             'reference' => $cr?->reference ?: 'REQ-'.str_pad((string) $visit->care_request_id, 5, '0', STR_PAD_LEFT),
             'status' => $visit->status,
+            'is_closed' => $visit->isClosed(),
+            'can_review' => $visit->status === Visit::STATUS_COMPLETED && $myReview === null,
+            'my_review' => $myReview ? [
+                'id' => $myReview->id,
+                'rating' => $myReview->rating,
+                'comment' => $myReview->comment,
+                'created_at' => $myReview->created_at?->toIso8601String(),
+            ] : null,
+            'unread_messages_count' => (int) ($visit->unread_messages_count ?? 0),
+            'urgent' => (bool) ($cr?->urgent ?? false),
             'price' => (float) $visit->price,
             'visit_date' => $visit->visit_date?->format('Y-m-d') ?? $visit->scheduled_at?->format('Y-m-d'),
             'visit_time' => $visit->visit_time ?? $visit->scheduled_at?->format('H:i'),
             'scheduled_at' => $visit->scheduled_at?->toIso8601String(),
+            'duration_hours' => $cr?->duration_hours !== null ? (float) $cr->duration_hours : null,
+            'description' => $cr?->description,
+            'request_notes' => $cr?->notes,
             'notes' => $visit->notes,
             'started_at' => $visit->started_at?->toIso8601String(),
             'completed_at' => $visit->completed_at?->toIso8601String(),
@@ -58,7 +94,13 @@ class ProfessionalVisitController extends Controller
             'service' => $visit->service ? [
                 'id' => $visit->service->id,
                 'name' => $visit->service->name,
+                'description' => $visit->service->description,
                 'duration_minutes' => $visit->service->duration_minutes,
+            ] : null,
+            'profession' => $cr?->profession ? [
+                'id' => $cr->profession->id,
+                'name' => $cr->profession->name,
+                'slug' => $cr->profession->slug,
             ] : null,
             'patient' => [
                 'name' => $visit->beneficiary
@@ -66,6 +108,7 @@ class ProfessionalVisitController extends Controller
                     : ($visit->patient?->name ?? 'Patient'),
                 'phone' => $visit->beneficiary?->phone ?? $visit->patient?->patientProfile?->phone,
                 'gender' => $gender,
+                'date_of_birth' => $dobFormatted,
                 'age' => $age,
                 'relationship' => $visit->beneficiary?->relationship,
                 'medical_notes' => $visit->beneficiary?->medical_notes,
@@ -79,6 +122,7 @@ class ProfessionalVisitController extends Controller
                 'latitude' => ($lat = $cr?->latitude ?? $visit->address?->latitude) !== null ? (float) $lat : null,
                 'longitude' => ($lng = $cr?->longitude ?? $visit->address?->longitude) !== null ? (float) $lng : null,
             ],
+            'documents' => $documents,
         ];
     }
 
@@ -105,9 +149,16 @@ class ProfessionalVisitController extends Controller
             'beneficiary',
             'address',
             'patient.patientProfile',
-            'careRequest',
+            'careRequest.documents',
+            'careRequest.profession',
             'offer',
+            'reviews',
         ])
+            ->withCount([
+                'messages as unread_messages_count' => fn ($q) => $q
+                    ->where('sender_id', '!=', $user->id)
+                    ->whereNull('read_at'),
+            ])
             ->where('professional_id', $user->id)
             ->orderByRaw('COALESCE(scheduled_at, created_at) ASC');
 
@@ -146,8 +197,15 @@ class ProfessionalVisitController extends Controller
             'beneficiary',
             'address',
             'patient.patientProfile',
-            'careRequest',
+            'careRequest.documents',
+            'careRequest.profession',
             'offer',
+            'reviews',
+        ]);
+        $visit->loadCount([
+            'messages as unread_messages_count' => fn ($q) => $q
+                ->where('sender_id', '!=', $user->id)
+                ->whereNull('read_at'),
         ]);
 
         return response()->json($this->formatVisit($visit));
@@ -196,8 +254,15 @@ class ProfessionalVisitController extends Controller
             'beneficiary',
             'address',
             'patient.patientProfile',
-            'careRequest',
+            'careRequest.documents',
+            'careRequest.profession',
             'offer',
+            'reviews',
+        ]);
+        $visit->loadCount([
+            'messages as unread_messages_count' => fn ($q) => $q
+                ->where('sender_id', '!=', $user->id)
+                ->whereNull('read_at'),
         ]);
 
         return response()->json([
