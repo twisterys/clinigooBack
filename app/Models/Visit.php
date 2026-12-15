@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Visit extends Model
 {
@@ -90,5 +91,23 @@ class Visit extends Model
     public function address(): BelongsTo
     {
         return $this->belongsTo(Address::class);
+    }
+
+    public function messages(): HasMany
+    {
+        return $this->hasMany(VisitMessage::class)->orderBy('created_at');
+    }
+
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(VisitReview::class);
+    }
+
+    public function isClosed(): bool
+    {
+        return in_array($this->status, [
+            self::STATUS_COMPLETED,
+            self::STATUS_CANCELLED,
+        ], true);
     }
 }
