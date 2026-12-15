@@ -289,7 +289,10 @@ class ProfessionalCareRequestController extends Controller
             $user,
             $serviceIds,
         ) {
-            $q->where('assigned_professional_id', $user->id);
+            $q->where(function ($assigned) use ($user) {
+                $assigned->where('assigned_professional_id', $user->id)
+                    ->where('status', '!=', 'cancelled');
+            });
             if (! empty($serviceIds)) {
                 $q->orWhere(function ($sub) use ($serviceIds) {
                     $sub->whereNull('assigned_professional_id')
@@ -499,6 +502,16 @@ class ProfessionalCareRequestController extends Controller
         [$user, $profile] = $this->authenticatedProfessional();
         $serviceIds = $this->resolvedServices($profile)->pluck('id')->all();
 
+        if ($careRequest->status === 'cancelled') {
+            return response()->json(
+                [
+                    'code' => 'CARE_REQUEST_CANCELLED',
+                    'message' => 'Cette demande a été annulée par le patient et n\'est plus disponible.',
+                ],
+                410,
+            );
+        }
+
         $hasVisit = $careRequest->visit()->exists();
         $isAvailableToMe =
             ! $hasVisit &&
@@ -577,6 +590,10 @@ class ProfessionalCareRequestController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if ($locked->status === 'cancelled') {
+                return ['error' => 'cancelled'];
+            }
+
             if (
                 $locked->assigned_professional_id !== null ||
                 ! in_array($locked->status, ['pending', 'searching'], true)
@@ -619,7 +636,18 @@ class ProfessionalCareRequestController extends Controller
         });
 
         if (! $result || isset($result['error'])) {
-            $isDuplicate = ($result['error'] ?? null) === 'already_offered';
+            $error = $result['error'] ?? null;
+            if ($error === 'cancelled') {
+                return response()->json(
+                    [
+                        'code' => 'CARE_REQUEST_CANCELLED',
+                        'message' => 'Cette demande a été annulée par le patient et n\'est plus disponible.',
+                    ],
+                    410,
+                );
+            }
+
+            $isDuplicate = $error === 'already_offered';
 
             return response()->json(
                 [
@@ -679,18 +707,13 @@ class ProfessionalCareRequestController extends Controller
             );
         }
 
-        $inProgressVisitId = Visit::where('professional_id', $user->id)
-            ->where('status', Visit::STATUS_IN_PROGRESS)
-            ->value('id');
-
-        if ($inProgressVisitId !== null) {
+        if ($careRequest->status === 'cancelled') {
             return response()->json(
                 [
-                    'code' => 'ACTIVE_VISIT_IN_PROGRESS',
-                    'message' => 'Vous avez une visite en cours. Veuillez la terminer avant d\'envoyer une offre.',
-                    'active_visit_id' => $inProgressVisitId,
+                    'code' => 'CARE_REQUEST_CANCELLED',
+                    'message' => 'Cette demande a été annulée par le patient et n\'est plus disponible.',
                 ],
-                409,
+                410,
             );
         }
 

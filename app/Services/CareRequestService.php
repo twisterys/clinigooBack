@@ -180,6 +180,16 @@ class CareRequestService
 
         $careRequest->update($updates);
 
+        if ($status === 'cancelled') {
+            $careRequest->offers()->delete();
+            Visit::where('care_request_id', $careRequest->id)
+                ->where('status', '!=', Visit::STATUS_COMPLETED)
+                ->update([
+                    'status' => Visit::STATUS_CANCELLED,
+                    'cancelled_at' => now(),
+                ]);
+        }
+
         return $careRequest->fresh([
             'service',
             'profession',
@@ -325,7 +335,7 @@ class CareRequestService
         $careRequest->update($data);
 
         if (($data['status'] ?? null) === 'cancelled') {
-            $careRequest->offers()->where('status', 'pending')->delete();
+            $careRequest->offers()->delete();
             Visit::where('care_request_id', $careRequest->id)
                 ->where('status', '!=', Visit::STATUS_COMPLETED)
                 ->update([

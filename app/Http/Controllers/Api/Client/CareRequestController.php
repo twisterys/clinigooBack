@@ -84,9 +84,39 @@ class CareRequestController extends Controller
         CareRequestUpdateRequest $request,
         CareRequest $careRequest,
     ): JsonResponse {
+        if ($careRequest->user_id !== auth()->id()) {
+            return response()->json(
+                ['message' => 'Accès refusé à cette demande.'],
+                403,
+            );
+        }
+
+        $validated = $request->validated();
+
+        if (($validated['status'] ?? null) === 'cancelled') {
+            $hasLockedVisit = Visit::where('care_request_id', $careRequest->id)
+                ->whereIn('status', [
+                    Visit::STATUS_IN_PROGRESS,
+                    Visit::STATUS_COMPLETED,
+                ])
+                ->exists();
+
+            if (
+                $hasLockedVisit ||
+                in_array($careRequest->status, ['in_progress', 'completed'], true)
+            ) {
+                return response()->json(
+                    [
+                        'message' => 'Impossible d\'annuler une demande dont la visite est déjà en cours ou terminée.',
+                    ],
+                    422,
+                );
+            }
+        }
+
         $careRequest = $this->careRequestService->update(
             $careRequest,
-            $request->validated(),
+            $validated,
         );
 
         return response()->json($careRequest);

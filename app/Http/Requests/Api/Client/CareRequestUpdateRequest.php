@@ -37,15 +37,33 @@ class CareRequestUpdateRequest extends FormRequest
     {
         return [
             'beneficiary_id' => [
+                'sometimes',
                 'required',
                 'integer',
                 'exists:beneficiaries,id',
             ],
-            'service_id' => ['required', 'integer', 'exists:services,id'],
-            'profession_id' => ['nullable', 'integer', 'exists:professions,id'],
-            'address_id' => ['nullable', 'integer', 'exists:addresses,id'],
-            'scheduled_at' => ['required'],
-            'notes' => ['nullable', 'string'],
+            'service_id' => [
+                'sometimes',
+                'required',
+                'integer',
+                'exists:services,id',
+            ],
+            'profession_id' => [
+                'sometimes',
+                'nullable',
+                'integer',
+                'exists:professions,id',
+            ],
+            'address_id' => [
+                'sometimes',
+                'nullable',
+                'integer',
+                'exists:addresses,id',
+            ],
+            'scheduled_at' => ['sometimes', 'required'],
+            'notes' => ['sometimes', 'nullable', 'string'],
+            'description' => ['sometimes', 'nullable', 'string'],
+            'status' => ['sometimes', 'string', 'in:cancelled'],
         ];
     }
 
