@@ -243,6 +243,15 @@ class ProfessionalProfile extends Model
             return $avatar;
         }
 
+        $clean = ltrim($avatar, '/');
+        if (str_starts_with($clean, 'storage/')) {
+            $clean = substr($clean, strlen('storage/'));
+        }
+
+        if (str_starts_with($clean, 'professional_avatars/')) {
+            return url('/api/avatars/'.$clean);
+        }
+
         return Storage::disk('public')->url($avatar);
     }
 

@@ -21,8 +21,35 @@ use App\Http\Controllers\Api\Client\ServiceController as ClientServiceController
 use App\Http\Controllers\Api\ProfessionalCareRequestController;
 use App\Http\Controllers\Api\ProfessionalController;
 use App\Http\Controllers\Api\ProfessionalVisitController;
+use App\Http\Controllers\Api\VisitChatController;
+use App\Http\Controllers\Api\VisitReviewController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
+
+// Public CORS-enabled avatar proxy so Flutter Web, mobile, and admin can load avatars reliably
+Route::get('avatars/{path}', function (string $path) {
+    $clean = ltrim($path, '/');
+    if (
+        $clean === ''
+        || str_contains($clean, '..')
+        || str_contains($clean, "\0")
+        || ! str_starts_with($clean, 'professional_avatars/')
+    ) {
+        abort(404);
+    }
+
+    $disk = Storage::disk('public');
+    if (! $disk->exists($clean)) {
+        abort(404);
+    }
+
+    return response()->file($disk->path($clean), [
+        'Access-Control-Allow-Origin' => '*',
+        'Cross-Origin-Resource-Policy' => 'cross-origin',
+        'Cache-Control' => 'public, max-age=86400',
+    ]);
+})->where('path', '.*');
 
 // Auth Routes (Client / General)
 Route::group([
@@ -221,6 +248,14 @@ Route::middleware('auth:api')->group(function () {
     Route::apiResource('care-requests', CareRequestController::class)->except('destroy');
     Route::post('care-requests/{careRequest}/offers/{offer}/accept', [CareRequestController::class, 'acceptOffer']);
     Route::post('care-requests/{careRequest}/offers/{offer}/refuse', [CareRequestController::class, 'refuseOffer']);
+
+    // Visit Chat (shared between patient and assigned professional while visit is open)
+    Route::get('visits/{visit}/messages', [VisitChatController::class, 'index']);
+    Route::post('visits/{visit}/messages', [VisitChatController::class, 'store']);
+
+    // Visit Reviews (shared between patient and professional after visit is completed)
+    Route::post('visits/{visit}/review', [VisitReviewController::class, 'store']);
+    Route::get('client/visits/pending-review', [VisitReviewController::class, 'pendingForPatient']);
 
     Route::get('user', function (Request $request) {
         return $request->user();
