@@ -546,6 +546,21 @@ class ProfessionalCareRequestController extends Controller
         [$user, $profile] = $this->authenticatedProfessional();
         $serviceIds = $this->resolvedServices($profile)->pluck('id')->all();
 
+        $inProgressVisitId = Visit::where('professional_id', $user->id)
+            ->where('status', Visit::STATUS_IN_PROGRESS)
+            ->value('id');
+
+        if ($inProgressVisitId !== null) {
+            return response()->json(
+                [
+                    'code' => 'ACTIVE_VISIT_IN_PROGRESS',
+                    'message' => 'Vous avez une visite en cours. Veuillez la terminer avant d\'accepter une nouvelle demande.',
+                    'active_visit_id' => $inProgressVisitId,
+                ],
+                409,
+            );
+        }
+
         if (! in_array($careRequest->service_id, $serviceIds, true)) {
             return response()->json(
                 [
@@ -640,12 +655,42 @@ class ProfessionalCareRequestController extends Controller
         [$user, $profile] = $this->authenticatedProfessional();
         $serviceIds = $this->resolvedServices($profile)->pluck('id')->all();
 
+        $inProgressVisitId = Visit::where('professional_id', $user->id)
+            ->where('status', Visit::STATUS_IN_PROGRESS)
+            ->value('id');
+
+        if ($inProgressVisitId !== null) {
+            return response()->json(
+                [
+                    'code' => 'ACTIVE_VISIT_IN_PROGRESS',
+                    'message' => 'Vous avez une visite en cours. Veuillez la terminer avant d\'accepter une nouvelle demande.',
+                    'active_visit_id' => $inProgressVisitId,
+                ],
+                409,
+            );
+        }
+
         if (! in_array($careRequest->service_id, $serviceIds, true)) {
             return response()->json(
                 [
                     'message' => 'Cette prestation ne fait pas partie de vos services autorisés.',
                 ],
                 403,
+            );
+        }
+
+        $inProgressVisitId = Visit::where('professional_id', $user->id)
+            ->where('status', Visit::STATUS_IN_PROGRESS)
+            ->value('id');
+
+        if ($inProgressVisitId !== null) {
+            return response()->json(
+                [
+                    'code' => 'ACTIVE_VISIT_IN_PROGRESS',
+                    'message' => 'Vous avez une visite en cours. Veuillez la terminer avant d\'envoyer une offre.',
+                    'active_visit_id' => $inProgressVisitId,
+                ],
+                409,
             );
         }
 

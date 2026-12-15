@@ -31,6 +31,19 @@ class CareRequestController extends Controller
 
     public function store(CareRequestStoreRequest $request): JsonResponse
     {
+        $activeRequest = CareRequest::where('user_id', auth()->id())
+            ->whereNotIn('status', ['completed', 'cancelled'])
+            ->latest('id')
+            ->first();
+
+        if ($activeRequest) {
+            return response()->json([
+                'code' => 'ACTIVE_CARE_REQUEST_EXISTS',
+                'message' => 'Vous avez déjà une demande de soin en cours. Veuillez attendre qu\'elle soit terminée ou annulée avant d\'en créer une nouvelle.',
+                'active_care_request_id' => $activeRequest->id,
+            ], 409);
+        }
+
         $careRequest = $this->careRequestService->store(
             auth()->id(),
             $request->validated(),

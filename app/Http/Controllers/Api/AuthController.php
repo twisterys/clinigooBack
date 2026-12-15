@@ -242,6 +242,12 @@ class AuthController extends Controller
                 'professionalProfile.services',
             ]);
             $user->setAttribute('email_verified', (bool) $user->hasVerifiedEmail());
+            if ($user->isProfessional()) {
+                $activeVisitId = \App\Models\Visit::where('professional_id', $user->id)
+                    ->where('status', \App\Models\Visit::STATUS_IN_PROGRESS)
+                    ->value('id');
+                $user->setAttribute('active_in_progress_visit_id', $activeVisitId);
+            }
         }
 
         return response()->json($user);

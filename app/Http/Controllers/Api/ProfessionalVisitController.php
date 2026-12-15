@@ -229,6 +229,30 @@ class ProfessionalVisitController extends Controller
         ]);
 
         $newStatus = $validated['status'];
+
+        // Prevent starting a second visit while another visit is already in progress
+        if ($newStatus === Visit::STATUS_IN_PROGRESS) {
+            $otherInProgressId = Visit::where('professional_id', $user->id)
+                ->where('status', Visit::STATUS_IN_PROGRESS)
+                ->where('id', '!=', $visit->id)
+                ->value('id');
+
+            if ($otherInProgressId !== null) {
+                return response()->json([
+                    'code' => 'ACTIVE_VISIT_IN_PROGRESS',
+                    'message' => 'Vous avez déjà une visite en cours. Terminez-la avant d\'en démarrer une autre.',
+                    'active_visit_id' => $otherInProgressId,
+                ], 409);
+            }
+        }
+
+        // Once a visit is in progress, the professional can only complete it (cannot cancel)
+        if ($visit->status === Visit::STATUS_IN_PROGRESS && $newStatus === Visit::STATUS_CANCELLED) {
+            return response()->json([
+                'message' => 'Une visite en cours ne peut pas être annulée. Veuillez la terminer.',
+            ], 422);
+        }
+
         $updates = ['status' => $newStatus];
 
         if ($newStatus === Visit::STATUS_IN_PROGRESS && $visit->started_at === null) {
