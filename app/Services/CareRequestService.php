@@ -25,6 +25,9 @@ class CareRequestService
             'user.patientProfile',
             'address',
             'documents',
+            'assignedProfessional.professionalProfile',
+            'visit.reviews.reviewer:id,name',
+            'visit.reviews.reviewee:id,name',
         ])->latest('id');
 
         if (! empty($filters['status']) && $filters['status'] !== 'all') {
@@ -153,6 +156,9 @@ class CareRequestService
             'user.patientProfile',
             'address',
             'documents',
+            'assignedProfessional.professionalProfile',
+            'visit.reviews.reviewer:id,name',
+            'visit.reviews.reviewee:id,name',
         ])->findOrFail($id);
     }
 
@@ -181,6 +187,9 @@ class CareRequestService
             'user.patientProfile',
             'address',
             'documents',
+            'assignedProfessional.professionalProfile',
+            'visit.reviews.reviewer:id,name',
+            'visit.reviews.reviewee:id,name',
         ]);
     }
 
@@ -197,16 +206,30 @@ class CareRequestService
      */
     public function getForUser(int $userId): Collection
     {
-        return CareRequest::with([
+        $items = CareRequest::with([
             'documents',
             'service',
             'profession',
             'beneficiary',
             'address',
             'offers.professional',
+            'visit' => fn ($q) => $q->withCount([
+                'messages as unread_messages_count' => fn ($mq) => $mq
+                    ->where('sender_id', '!=', $userId)
+                    ->whereNull('read_at'),
+            ]),
         ])
             ->where('user_id', $userId)
             ->get();
+
+        $items->each(function (CareRequest $cr) {
+            $cr->setAttribute(
+                'unread_messages_count',
+                (int) ($cr->visit?->unread_messages_count ?? 0),
+            );
+        });
+
+        return $items;
     }
 
     /**

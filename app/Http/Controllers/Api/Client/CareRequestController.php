@@ -44,6 +44,7 @@ class CareRequestController extends Controller
         Request $request,
         CareRequest $careRequest,
     ): JsonResponse {
+        $viewerId = auth()->id();
         $careRequest->load([
             'documents',
             'service',
@@ -52,8 +53,16 @@ class CareRequestController extends Controller
             'address',
             'assignedProfessional.professionalProfile.profession',
             'offers.professional.professionalProfile.profession',
-            'visit',
+            'visit' => fn ($q) => $q->withCount([
+                'messages as unread_messages_count' => fn ($mq) => $mq
+                    ->where('sender_id', '!=', $viewerId)
+                    ->whereNull('read_at'),
+            ]),
         ]);
+        $careRequest->setAttribute(
+            'unread_messages_count',
+            (int) ($careRequest->visit?->unread_messages_count ?? 0),
+        );
 
         return response()->json($careRequest);
     }

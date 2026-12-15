@@ -8,6 +8,8 @@ use App\Models\CareRequestOffer;
 use App\Models\ProfessionalProfile;
 use App\Models\Service;
 use App\Models\User;
+use App\Models\Visit;
+use App\Models\VisitReview;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -121,6 +123,9 @@ class ProfessionalCareRequestController extends Controller
             'is_assigned_to_me' => $cr->assigned_professional_id === $proUserId,
             'is_available' => $cr->assigned_professional_id === null &&
                 in_array($cr->status, ['pending', 'searching'], true),
+            'visit_id' => $cr->visit?->id,
+            'visit_status' => $cr->visit?->status,
+            'unread_messages_count' => (int) ($cr->visit?->unread_messages_count ?? 0),
             'assigned_at' => $cr->assigned_at?->toIso8601String(),
             'created_at' => $cr->created_at?->toIso8601String(),
             'service' => $cr->service
@@ -234,6 +239,11 @@ class ProfessionalCareRequestController extends Controller
             'address',
             'user',
             'offers',
+            'visit' => fn ($q) => $q->withCount([
+                'messages as unread_messages_count' => fn ($mq) => $mq
+                    ->where('sender_id', '!=', $user->id)
+                    ->whereNull('read_at'),
+            ]),
         ])
             ->where('assigned_professional_id', $user->id)
             ->whereIn('status', ['scheduled', 'confirmed', 'in_progress'])
@@ -295,28 +305,65 @@ class ProfessionalCareRequestController extends Controller
             })
             ->count();
 
-        // 5. Recent care requests (available matching + my assigned, newest first)
-        $recent = CareRequest::with([
-            'service',
-            'profession',
-            'beneficiary',
-            'address',
-            'user',
-            'offers',
-        ])
-            ->where(function ($q) use ($user, $serviceIds) {
-                $q->where('assigned_professional_id', $user->id);
-                if (! empty($serviceIds)) {
-                    $q->orWhere(function ($sub) use ($serviceIds) {
-                        $sub->whereNull('assigned_professional_id')
-                            ->whereIn('status', ['pending', 'searching'])
-                            ->whereIn('service_id', $serviceIds);
-                    });
-                }
+        // 5. Recent care requests (only open, non-archived requests without a visit)
+        $recent = empty($serviceIds)
+            ? collect()
+            : CareRequest::with([
+                'service',
+                'profession',
+                'beneficiary',
+                'address',
+                'user',
+                'offers',
+            ])
+                ->whereNull('assigned_professional_id')
+                ->whereDoesntHave('visit')
+                ->whereIn('status', ['pending', 'searching'])
+                ->whereIn('service_id', $serviceIds)
+                ->orderByDesc('created_at')
+                ->limit(6)
+                ->get();
+
+        // 6. Pro KPIs: visits today, pending offers sent, average patient rating, weekly revenue + 7-day bars
+        $visitsTodayCount = Visit::where('professional_id', $user->id)
+            ->where('status', '!=', Visit::STATUS_CANCELLED)
+            ->where(function ($q) use ($today) {
+                $q->whereDate('visit_date', $today)
+                    ->orWhereDate('scheduled_at', $today);
             })
-            ->orderByDesc('created_at')
-            ->limit(6)
-            ->get();
+            ->count();
+
+        $offersSentCount = CareRequestOffer::where('professional_id', $user->id)
+            ->where('status', CareRequestOffer::STATUS_PENDING)
+            ->count();
+
+        $avgRatingRaw = VisitReview::where('reviewee_id', $user->id)
+            ->where('reviewer_role', VisitReview::ROLE_PATIENT)
+            ->avg('rating');
+        $averageRating = $avgRatingRaw !== null ? round((float) $avgRatingRaw, 1) : null;
+
+        $weekStart = Carbon::now()->startOfWeek(Carbon::MONDAY);
+        $weekEnd = Carbon::now()->endOfWeek(Carbon::SUNDAY);
+        $weeklyVisits = Visit::where('professional_id', $user->id)
+            ->where('status', '!=', Visit::STATUS_CANCELLED)
+            ->where(function ($q) use ($weekStart, $weekEnd) {
+                $q->whereBetween('visit_date', [$weekStart->toDateString(), $weekEnd->toDateString()])
+                    ->orWhereBetween('scheduled_at', [$weekStart, $weekEnd])
+                    ->orWhereBetween('created_at', [$weekStart, $weekEnd]);
+            })
+            ->get(['price', 'visit_date', 'scheduled_at', 'created_at']);
+
+        $weeklyBars = array_fill(0, 7, 0.0);
+        foreach ($weeklyVisits as $v) {
+            $refDate = $v->visit_date ?? $v->scheduled_at ?? $v->created_at;
+            if ($refDate) {
+                $dayIdx = ((int) Carbon::parse($refDate)->dayOfWeekIso) - 1; // 0=Mon..6=Sun
+                if ($dayIdx >= 0 && $dayIdx < 7) {
+                    $weeklyBars[$dayIdx] += (float) $v->price;
+                }
+            }
+        }
+        $weeklyRevenue = array_sum($weeklyBars);
 
         return response()->json([
             'upcoming_care_requests' => $upcoming
@@ -332,6 +379,11 @@ class ProfessionalCareRequestController extends Controller
                 'monthly_revenue' => round($monthlyRevenue, 2),
                 'today_requests' => $todayRequestsCount,
                 'pending_requests' => $pendingCount,
+                'visits_today' => $visitsTodayCount,
+                'offers_sent' => $offersSentCount,
+                'average_rating' => $averageRating,
+                'weekly_revenue' => round($weeklyRevenue, 2),
+                'weekly_bars' => array_map(fn ($v) => round($v, 2), $weeklyBars),
             ],
             'recent_care_requests' => $recent
                 ->map(
@@ -373,36 +425,29 @@ class ProfessionalCareRequestController extends Controller
             'address',
             'user',
             'offers',
+            'visit' => fn ($q) => $q->withCount([
+                'messages as unread_messages_count' => fn ($mq) => $mq
+                    ->where('sender_id', '!=', $user->id)
+                    ->whereNull('read_at'),
+            ]),
         ])
             ->orderByDesc('urgent')
             ->orderByDesc('created_at');
 
-        if ($scope === 'assigned') {
-            $query->where('assigned_professional_id', $user->id);
-        } elseif ($scope === 'all') {
-            $query->where(function ($q) use ($user, $serviceIds) {
-                $q->where('assigned_professional_id', $user->id);
-                if (! empty($serviceIds)) {
-                    $q->orWhere(function ($sub) use ($serviceIds) {
-                        $sub->whereNull('assigned_professional_id')
-                            ->whereIn('status', ['pending', 'searching'])
-                            ->whereIn('service_id', $serviceIds);
-                    });
-                }
-            });
-        } else {
-            // Default: only open unassigned requests matching this professional's services
-            if (empty($serviceIds)) {
-                return response()->json([
-                    'data' => [],
-                    'services' => [],
-                ]);
-            }
-            $query
-                ->whereNull('assigned_professional_id')
-                ->whereIn('status', ['pending', 'searching'])
-                ->whereIn('service_id', $serviceIds);
+        // Requests transferred to a visit are archived for professionals
+        // and only visible in the Visits section.
+        if (empty($serviceIds)) {
+            return response()->json([
+                'data' => [],
+                'services' => [],
+            ]);
         }
+
+        $query
+            ->whereNull('assigned_professional_id')
+            ->whereDoesntHave('visit')
+            ->whereIn('status', ['pending', 'searching'])
+            ->whereIn('service_id', $serviceIds);
 
         if (! empty($serviceId) && is_numeric($serviceId)) {
             $query->where('service_id', (int) $serviceId);
@@ -454,16 +499,19 @@ class ProfessionalCareRequestController extends Controller
         [$user, $profile] = $this->authenticatedProfessional();
         $serviceIds = $this->resolvedServices($profile)->pluck('id')->all();
 
-        $isMine = $careRequest->assigned_professional_id === $user->id;
+        $hasVisit = $careRequest->visit()->exists();
         $isAvailableToMe =
+            ! $hasVisit &&
             $careRequest->assigned_professional_id === null &&
             in_array($careRequest->status, ['pending', 'searching'], true) &&
             in_array($careRequest->service_id, $serviceIds, true);
 
-        if (! $isMine && ! $isAvailableToMe) {
+        if (! $isAvailableToMe) {
             return response()->json(
                 [
-                    'message' => 'Cette demande n\'est plus disponible ou a déjà été prise en charge par un autre professionnel.',
+                    'message' => $hasVisit
+                        ? 'Cette demande a été transférée en visite et archivée. Retrouvez-la dans vos visites.'
+                        : 'Cette demande n\'est plus disponible ou a déjà été prise en charge par un autre professionnel.',
                 ],
                 403,
             );
@@ -477,6 +525,11 @@ class ProfessionalCareRequestController extends Controller
             'user.patientProfile',
             'offers',
             'documents',
+            'visit' => fn ($q) => $q->withCount([
+                'messages as unread_messages_count' => fn ($mq) => $mq
+                    ->where('sender_id', '!=', $user->id)
+                    ->whereNull('read_at'),
+            ]),
         ]);
 
         return response()->json(
@@ -513,14 +566,17 @@ class ProfessionalCareRequestController extends Controller
                 $locked->assigned_professional_id !== null ||
                 ! in_array($locked->status, ['pending', 'searching'], true)
             ) {
-                return null;
+                return ['error' => 'unavailable'];
             }
 
-            // Replace any existing pending offer from this same professional on this request
-            CareRequestOffer::where('care_request_id', $locked->id)
+            $hasPendingOffer = CareRequestOffer::where('care_request_id', $locked->id)
                 ->where('professional_id', $user->id)
                 ->where('status', CareRequestOffer::STATUS_PENDING)
-                ->delete();
+                ->exists();
+
+            if ($hasPendingOffer) {
+                return ['error' => 'already_offered'];
+            }
 
             $offer = CareRequestOffer::create([
                 'care_request_id' => $locked->id,
@@ -547,10 +603,14 @@ class ProfessionalCareRequestController extends Controller
             ];
         });
 
-        if (! $result) {
+        if (! $result || isset($result['error'])) {
+            $isDuplicate = ($result['error'] ?? null) === 'already_offered';
+
             return response()->json(
                 [
-                    'message' => 'Cette demande n\'est plus disponible pour une acceptation.',
+                    'message' => $isDuplicate
+                        ? 'Vous avez déjà envoyé une offre en attente pour cette demande.'
+                        : 'Cette demande n\'est plus disponible pour une acceptation.',
                 ],
                 409,
             );
@@ -615,14 +675,19 @@ class ProfessionalCareRequestController extends Controller
             ],
         );
 
-        // Supersede any existing pending offer from this same professional
-        CareRequestOffer::where('care_request_id', $careRequest->id)
+        $hasPendingOffer = CareRequestOffer::where('care_request_id', $careRequest->id)
             ->where('professional_id', $user->id)
             ->where('status', CareRequestOffer::STATUS_PENDING)
-            ->update([
-                'status' => CareRequestOffer::STATUS_CANCELLED,
-                'responded_at' => now(),
-            ]);
+            ->exists();
+
+        if ($hasPendingOffer) {
+            return response()->json(
+                [
+                    'message' => 'Vous avez déjà envoyé une offre en attente pour cette demande. Attendez la réponse du patient.',
+                ],
+                409,
+            );
+        }
 
         $offer = CareRequestOffer::create([
             'care_request_id' => $careRequest->id,
@@ -645,6 +710,11 @@ class ProfessionalCareRequestController extends Controller
             'user.patientProfile',
             'offers',
             'documents',
+            'visit' => fn ($q) => $q->withCount([
+                'messages as unread_messages_count' => fn ($mq) => $mq
+                    ->where('sender_id', '!=', $user->id)
+                    ->whereNull('read_at'),
+            ]),
         ]);
 
         return response()->json(
