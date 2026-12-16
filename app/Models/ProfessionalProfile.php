@@ -99,7 +99,12 @@ class ProfessionalProfile extends Model
         'is_eligible',
         'has_active_subscription',
         'subscription_status',
+        'rating',
+        'review_count',
     ];
+
+    /** @var array{rating: float, count: int}|null */
+    protected ?array $cachedReviewStats = null;
 
     /**
      * @return array<string, string>
@@ -399,6 +404,44 @@ class ProfessionalProfile extends Model
         }
 
         return (string) $latest->status;
+    }
+
+    /**
+     * Compute average rating & count from patient visit reviews (cached per model instance).
+     *
+     * @return array{rating: float, count: int}
+     */
+    protected function reviewStats(): array
+    {
+        if ($this->cachedReviewStats !== null) {
+            return $this->cachedReviewStats;
+        }
+
+        if (! $this->user_id) {
+            return $this->cachedReviewStats = ['rating' => 5.0, 'count' => 0];
+        }
+
+        $row = VisitReview::where('reviewee_id', $this->user_id)
+            ->where('reviewer_role', VisitReview::ROLE_PATIENT)
+            ->selectRaw('COUNT(*) as cnt, AVG(rating) as avg_rating')
+            ->first();
+
+        $count = (int) ($row?->cnt ?? 0);
+        $avg = $count > 0 && $row?->avg_rating !== null
+            ? round((float) $row->avg_rating, 1)
+            : 5.0;
+
+        return $this->cachedReviewStats = ['rating' => $avg, 'count' => $count];
+    }
+
+    public function getRatingAttribute(): float
+    {
+        return $this->reviewStats()['rating'];
+    }
+
+    public function getReviewCountAttribute(): int
+    {
+        return $this->reviewStats()['count'];
     }
 
     /**

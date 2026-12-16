@@ -160,7 +160,8 @@ class ProfessionalVisitController extends Controller
                     ->whereNull('read_at'),
             ])
             ->where('professional_id', $user->id)
-            ->orderByRaw('COALESCE(scheduled_at, created_at) ASC');
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
 
         if (! empty($status) && in_array($status, [
             Visit::STATUS_SCHEDULED,

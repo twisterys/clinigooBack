@@ -222,7 +222,8 @@ class CareRequestService
             'profession',
             'beneficiary',
             'address',
-            'offers.professional',
+            'assignedProfessional.professionalProfile.profession',
+            'offers.professional.professionalProfile.profession',
             'visit' => fn ($q) => $q->withCount([
                 'messages as unread_messages_count' => fn ($mq) => $mq
                     ->where('sender_id', '!=', $userId)
@@ -230,6 +231,8 @@ class CareRequestService
             ]),
         ])
             ->where('user_id', $userId)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->get();
 
         $items->each(function (CareRequest $cr) {

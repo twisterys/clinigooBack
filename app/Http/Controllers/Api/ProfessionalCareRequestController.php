@@ -324,6 +324,7 @@ class ProfessionalCareRequestController extends Controller
                 ->whereIn('status', ['pending', 'searching'])
                 ->whereIn('service_id', $serviceIds)
                 ->orderByDesc('created_at')
+                ->orderByDesc('id')
                 ->limit(6)
                 ->get();
 
@@ -434,8 +435,8 @@ class ProfessionalCareRequestController extends Controller
                     ->whereNull('read_at'),
             ]),
         ])
-            ->orderByDesc('urgent')
-            ->orderByDesc('created_at');
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
 
         // Requests transferred to a visit are archived for professionals
         // and only visible in the Visits section.
