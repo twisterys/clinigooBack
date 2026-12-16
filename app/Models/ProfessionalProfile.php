@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ProfessionalHistoryAction;
 use App\Enums\ProfessionalStatus;
 use Database\Factories\ProfessionalProfileFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -378,6 +379,21 @@ class ProfessionalProfile extends Model
                     ->orWhere('expires_at', '>', now());
             })
             ->exists();
+    }
+
+    /**
+     * Professionals allowed to access operational endpoints (see EnsureActiveSubscription).
+     *
+     * @param  Builder<ProfessionalProfile>  $query
+     * @return Builder<ProfessionalProfile>
+     */
+    public function scopeWithActiveSubscription(Builder $query): Builder
+    {
+        return $query->whereHas('subscriptions', fn (Builder $q) => $q
+            ->where('status', ProfessionalSubscription::STATUS_ACTIVE)
+            ->where(fn (Builder $expiry) => $expiry
+                ->whereNull('expires_at')
+                ->orWhere('expires_at', '>', now())));
     }
 
     public function getHasActiveSubscriptionAttribute(): bool

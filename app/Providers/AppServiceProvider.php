@@ -3,7 +3,9 @@
 namespace App\Providers;
 
 use App\Auth\AdminUserProvider;
+use App\Events\AppNotificationCreated;
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\DevCommands;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +29,11 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         $this->registerUserProviders();
+
+        DevCommands::artisan(
+            'queue:listen --queue='.AppNotificationCreated::QUEUE.',default --tries=1 --timeout=0',
+            'queue',
+        );
     }
 
     /**

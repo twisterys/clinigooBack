@@ -18,12 +18,14 @@ use App\Http\Controllers\Api\Client\CareRequestController;
 use App\Http\Controllers\Api\Client\ProfessionController as ClientProfessionController;
 use App\Http\Controllers\Api\Client\ProfessionDocumentController as ClientProfessionDocumentController;
 use App\Http\Controllers\Api\Client\ServiceController as ClientServiceController;
+use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\ProfessionalCareRequestController;
 use App\Http\Controllers\Api\ProfessionalController;
 use App\Http\Controllers\Api\ProfessionalVisitController;
 use App\Http\Controllers\Api\VisitChatController;
 use App\Http\Controllers\Api\VisitReviewController;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 
@@ -256,6 +258,34 @@ Route::middleware('auth:api')->group(function () {
     // Visit Reviews (shared between patient and professional after visit is completed)
     Route::post('visits/{visit}/review', [VisitReviewController::class, 'store']);
     Route::get('client/visits/pending-review', [VisitReviewController::class, 'pendingForPatient']);
+
+    // In-app Notifications (shared between patient and professional)
+    Route::get('notifications', [NotificationController::class, 'index']);
+    Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
+    Route::patch('notifications', [NotificationController::class, 'markAllRead']);
+    Route::post('notifications/read-all', [NotificationController::class, 'markAllRead']);
+    Route::patch('notifications/{notification}', [NotificationController::class, 'markRead']);
+    Route::post('notifications/{notification}/read', [NotificationController::class, 'markRead']);
+
+    // Real-time Broadcasting (Laravel Reverb) for JWT-authenticated mobile clients
+    Route::post('broadcasting/auth', function (Request $request) {
+        return Broadcast::auth($request);
+    });
+    Route::get('realtime/config', function () {
+        $driver = config('broadcasting.default');
+        $reverb = config('broadcasting.connections.reverb', []);
+        $options = $reverb['options'] ?? [];
+        $key = $reverb['key'] ?? null;
+
+        return response()->json([
+            'enabled' => $driver === 'reverb' && ! empty($key),
+            'key' => $key,
+            'host' => $options['host'] ?? 'localhost',
+            'port' => (int) ($options['port'] ?? 8080),
+            'scheme' => $options['scheme'] ?? 'http',
+            'auth_endpoint' => '/api/broadcasting/auth',
+        ]);
+    });
 
     Route::get('user', function (Request $request) {
         return $request->user();
