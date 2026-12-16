@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AppNotification;
 use App\Models\CareRequest;
 use App\Models\Visit;
 use Illuminate\Database\Eloquent\Collection;
@@ -163,7 +164,7 @@ class CareRequestService
     }
 
     /**
-     * Update the status of a care request.
+     * Update the status of a care request on behalf of an administrator.
      */
     public function updateStatus(
         CareRequest $careRequest,
@@ -174,21 +175,8 @@ class CareRequestService
         if ($notes !== null) {
             $updates['notes'] = $notes;
         }
-        if ($status === 'cancelled') {
-            $updates['cancelled_at'] = now();
-        }
 
-        $careRequest->update($updates);
-
-        if ($status === 'cancelled') {
-            $careRequest->offers()->delete();
-            Visit::where('care_request_id', $careRequest->id)
-                ->where('status', '!=', Visit::STATUS_COMPLETED)
-                ->update([
-                    'status' => Visit::STATUS_CANCELLED,
-                    'cancelled_at' => now(),
-                ]);
-        }
+        $this->applyUpdates($careRequest, $updates, cancelledByAdmin: true);
 
         return $careRequest->fresh([
             'service',
@@ -331,21 +319,7 @@ class CareRequestService
             );
         }
 
-        if (($data['status'] ?? null) === 'cancelled') {
-            $data['cancelled_at'] = now();
-        }
-
-        $careRequest->update($data);
-
-        if (($data['status'] ?? null) === 'cancelled') {
-            $careRequest->offers()->delete();
-            Visit::where('care_request_id', $careRequest->id)
-                ->where('status', '!=', Visit::STATUS_COMPLETED)
-                ->update([
-                    'status' => Visit::STATUS_CANCELLED,
-                    'cancelled_at' => now(),
-                ]);
-        }
+        $this->applyUpdates($careRequest, $data, cancelledByAdmin: false);
 
         return $careRequest->load([
             'documents',
@@ -380,6 +354,103 @@ class CareRequestService
             ->value('profession_id');
 
         return $derived !== null ? (int) $derived : null;
+    }
+
+    /**
+     * Persist updates. The first transition to "cancelled" also deletes the offers, cancels
+     * open visits and notifies the people affected; repeated cancellations do nothing more.
+     *
+     * @param  array<string, mixed>  $updates
+     */
+    protected function applyUpdates(
+        CareRequest $careRequest,
+        array $updates,
+        bool $cancelledByAdmin,
+    ): void {
+        $professionalIds = DB::transaction(function () use ($careRequest, $updates): ?array {
+            $currentStatus = CareRequest::whereKey($careRequest->id)
+                ->lockForUpdate()
+                ->value('status');
+
+            $isNewCancellation = ($updates['status'] ?? null) === 'cancelled'
+                && $currentStatus !== 'cancelled';
+
+            if ($isNewCancellation) {
+                $updates['cancelled_at'] = now();
+            }
+
+            $careRequest->update($updates);
+
+            return $isNewCancellation ? $this->releaseProfessionals($careRequest) : null;
+        });
+
+        if ($professionalIds !== null) {
+            $this->notifyCancellation($careRequest, $professionalIds, $cancelledByAdmin);
+        }
+    }
+
+    /**
+     * Delete all offers and cancel non-completed visits.
+     *
+     * @return array<int, int> Ids of the professionals who were involved in the request.
+     */
+    protected function releaseProfessionals(CareRequest $careRequest): array
+    {
+        $professionalIds = $careRequest->offers()->pluck('professional_id')->all();
+        $assignedId = CareRequest::whereKey($careRequest->id)->value('assigned_professional_id');
+        if ($assignedId) {
+            $professionalIds[] = (int) $assignedId;
+        }
+
+        $careRequest->offers()->delete();
+        Visit::where('care_request_id', $careRequest->id)
+            ->where('status', '!=', Visit::STATUS_COMPLETED)
+            ->update([
+                'status' => Visit::STATUS_CANCELLED,
+                'cancelled_at' => now(),
+            ]);
+
+        return $professionalIds;
+    }
+
+    /**
+     * @param  array<int, int>  $professionalIds
+     */
+    protected function notifyCancellation(
+        CareRequest $careRequest,
+        array $professionalIds,
+        bool $cancelledByAdmin,
+    ): void {
+        try {
+            $notifications = app(NotificationService::class);
+            $serviceName = $careRequest->service?->name ?? 'Soin à domicile';
+            $author = $cancelledByAdmin ? "l'équipe Clinigoo" : 'le patient';
+            $data = [
+                'care_request_id' => $careRequest->id,
+                'service_name' => $serviceName,
+                'cancelled_by' => $cancelledByAdmin ? 'admin' : 'patient',
+            ];
+
+            $notifications->notifyMany(
+                $professionalIds,
+                AppNotification::TYPE_CARE_REQUEST_CANCELLED,
+                'Demande annulée',
+                "La demande pour {$serviceName} a été annulée par {$author}.",
+                $data,
+            );
+
+            if ($cancelledByAdmin) {
+                $notifications->notify(
+                    (int) $careRequest->user_id,
+                    AppNotification::TYPE_CARE_REQUEST_CANCELLED,
+                    'Demande annulée',
+                    "Votre demande pour {$serviceName} a été annulée par {$author}.",
+                    $data,
+                );
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /**

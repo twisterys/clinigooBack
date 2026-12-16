@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppNotification;
 use App\Models\User;
 use App\Models\Visit;
 use App\Models\VisitMessage;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -75,6 +77,13 @@ class VisitChatController extends Controller
         VisitMessage::where('visit_id', $visit->id)
             ->where('sender_id', '!=', $user->id)
             ->whereNull('read_at')
+            ->update(['read_at' => now()]);
+
+        // Opening the chat also clears the matching in-app notifications
+        AppNotification::where('user_id', $user->id)
+            ->whereNull('read_at')
+            ->where('type', AppNotification::TYPE_MESSAGE)
+            ->where('data->visit_id', (string) $visit->id)
             ->update(['read_at' => now()]);
 
         $afterId = $request->query('after_id');
@@ -163,6 +172,31 @@ class VisitChatController extends Controller
         ]);
 
         $message->load('sender:id,name');
+
+        try {
+            $recipientId = $senderRole === VisitMessage::ROLE_PROFESSIONAL
+                ? (int) $visit->patient_id
+                : (int) $visit->professional_id;
+            $senderName = $message->sender?->name
+                ?? ($senderRole === VisitMessage::ROLE_PROFESSIONAL ? 'Votre professionnel' : 'Votre patient');
+            $preview = mb_strlen($body) > 90 ? mb_substr($body, 0, 87).'…' : $body;
+
+            if ($recipientId > 0) {
+                app(NotificationService::class)->notify(
+                    $recipientId,
+                    AppNotification::TYPE_MESSAGE,
+                    "Nouveau message de {$senderName}",
+                    $preview,
+                    [
+                        'visit_id' => $visit->id,
+                        'care_request_id' => $visit->care_request_id,
+                        'sender_name' => $senderName,
+                    ],
+                );
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         return response()->json([
             'message' => $this->formatMessage($message, $user->id),

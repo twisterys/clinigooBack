@@ -5,10 +5,13 @@ namespace App\Http\Controllers\Api\Client;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\Client\CareRequestStoreRequest;
 use App\Http\Requests\Api\Client\CareRequestUpdateRequest;
+use App\Jobs\NotifyMatchingProfessionals;
+use App\Models\AppNotification;
 use App\Models\CareRequest;
 use App\Models\CareRequestOffer;
 use App\Models\Visit;
 use App\Services\CareRequestService;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -18,6 +21,7 @@ class CareRequestController extends Controller
 {
     public function __construct(
         protected CareRequestService $careRequestService,
+        protected NotificationService $notificationService,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -49,6 +53,13 @@ class CareRequestController extends Controller
             $request->validated(),
             $request->file('documents', []),
         );
+
+        try {
+            NotifyMatchingProfessionals::dispatch($careRequest->id);
+        } catch (\Throwable $e) {
+            // Never fail care request creation if notification dispatch fails
+            report($e);
+        }
 
         return response()->json($careRequest, 201);
     }
@@ -164,6 +175,12 @@ class CareRequestController extends Controller
                 ])
                 ->save();
 
+            $notSelectedProfessionalIds = $locked->offers()
+                ->where('id', '!=', $lockedOffer->id)
+                ->where('professional_id', '!=', $lockedOffer->professional_id)
+                ->where('status', CareRequestOffer::STATUS_PENDING)
+                ->pluck('professional_id');
+
             // Delete all other offers once the patient accepts one
             $locked->offers()->where('id', '!=', $lockedOffer->id)->delete();
 
@@ -224,6 +241,7 @@ class CareRequestController extends Controller
             return [
                 'care_request' => $fresh,
                 'visit' => $visit,
+                'not_selected_professional_ids' => $notSelectedProfessionalIds,
             ];
         });
 
@@ -234,6 +252,37 @@ class CareRequestController extends Controller
                 ],
                 409,
             );
+        }
+
+        try {
+            /** @var Visit $createdVisit */
+            $createdVisit = $result['visit'];
+            /** @var CareRequest $freshRequest */
+            $freshRequest = $result['care_request'];
+            $serviceName = $freshRequest->service?->name ?? 'Soin à domicile';
+            $this->notificationService->notify(
+                (int) $createdVisit->professional_id,
+                AppNotification::TYPE_OFFER_ACCEPTED,
+                'Offre acceptée !',
+                "Le patient a accepté votre offre pour {$serviceName}. Votre visite est maintenant programmée.",
+                [
+                    'care_request_id' => $freshRequest->id,
+                    'visit_id' => $createdVisit->id,
+                    'service_name' => $serviceName,
+                ],
+            );
+            $this->notificationService->notifyMany(
+                $result['not_selected_professional_ids'],
+                AppNotification::TYPE_OFFER_NOT_SELECTED,
+                'Offre non retenue',
+                "Le patient a choisi un autre professionnel pour {$serviceName}.",
+                [
+                    'care_request_id' => $freshRequest->id,
+                    'service_name' => $serviceName,
+                ],
+            );
+        } catch (\Throwable $e) {
+            report($e);
         }
 
         return response()->json([
@@ -283,6 +332,23 @@ class CareRequestController extends Controller
                 'responded_at' => now(),
             ])
             ->save();
+
+        try {
+            $serviceName = $careRequest->service?->name ?? 'Soin à domicile';
+            $this->notificationService->notify(
+                (int) $offer->professional_id,
+                AppNotification::TYPE_OFFER_REFUSED,
+                'Offre refusée',
+                "Votre proposition pour {$serviceName} a été refusée. Vous pouvez envoyer une nouvelle offre.",
+                [
+                    'care_request_id' => $careRequest->id,
+                    'offer_id' => $offer->id,
+                    'service_name' => $serviceName,
+                ],
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         $careRequest->load([
             'documents',

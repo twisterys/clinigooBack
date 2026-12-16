@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppNotification;
 use App\Models\CareRequest;
 use App\Models\CareRequestOffer;
 use App\Models\ProfessionalProfile;
@@ -10,6 +11,7 @@ use App\Models\Service;
 use App\Models\User;
 use App\Models\Visit;
 use App\Models\VisitReview;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -660,6 +662,28 @@ class ProfessionalCareRequestController extends Controller
             );
         }
 
+        try {
+            $proName = trim("{$profile->first_name} {$profile->last_name}") ?: $user->name;
+            $serviceName = $result['care_request']->service?->name ?? 'votre demande';
+            $price = (int) round((float) $result['offer']->proposed_price);
+            app(NotificationService::class)->notify(
+                (int) $result['care_request']->user_id,
+                AppNotification::TYPE_OFFER_RECEIVED,
+                'Nouvelle offre reçue',
+                "{$proName} a accepté {$serviceName} au tarif de {$price} MAD.",
+                [
+                    'care_request_id' => $result['care_request']->id,
+                    'offer_id' => $result['offer']->id,
+                    'offer_kind' => 'accepted',
+                    'professional_name' => $proName,
+                    'service_name' => $serviceName,
+                    'price' => $price,
+                ],
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         return response()->json(
             [
                 'message' => 'Votre acceptation a été envoyée au patient pour confirmation.',
@@ -785,6 +809,28 @@ class ProfessionalCareRequestController extends Controller
                     ->whereNull('read_at'),
             ]),
         ]);
+
+        try {
+            $proName = trim("{$profile->first_name} {$profile->last_name}") ?: $user->name;
+            $serviceName = $careRequest->service?->name ?? 'votre demande';
+            $price = (int) round((float) $offer->proposed_price);
+            app(NotificationService::class)->notify(
+                (int) $careRequest->user_id,
+                AppNotification::TYPE_OFFER_RECEIVED,
+                'Nouvelle offre reçue',
+                "{$proName} vous propose {$price} MAD pour {$serviceName}.",
+                [
+                    'care_request_id' => $careRequest->id,
+                    'offer_id' => $offer->id,
+                    'offer_kind' => 'counter_offer',
+                    'professional_name' => $proName,
+                    'service_name' => $serviceName,
+                    'price' => $price,
+                ],
+            );
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         return response()->json(
             [

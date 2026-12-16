@@ -3,13 +3,17 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppNotification;
+use App\Models\CareRequest;
 use App\Models\User;
 use App\Models\Visit;
 use App\Models\VisitReview;
+use App\Services\NotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class ProfessionalVisitController extends Controller
 {
@@ -247,31 +251,51 @@ class ProfessionalVisitController extends Controller
             }
         }
 
-        // Once a visit is in progress, the professional can only complete it (cannot cancel)
-        if ($visit->status === Visit::STATUS_IN_PROGRESS && $newStatus === Visit::STATUS_CANCELLED) {
-            return response()->json([
-                'message' => 'Une visite en cours ne peut pas être annulée. Veuillez la terminer.',
-            ], 422);
-        }
+        $outcome = DB::transaction(function () use ($visit, $newStatus): string {
+            // Same lock order as a care request cancellation, to avoid deadlocks.
+            CareRequest::whereKey($visit->care_request_id)->lockForUpdate()->first();
+            $locked = Visit::whereKey($visit->id)->lockForUpdate()->firstOrFail();
 
-        $updates = ['status' => $newStatus];
-
-        if ($newStatus === Visit::STATUS_IN_PROGRESS && $visit->started_at === null) {
-            $updates['started_at'] = now();
-        } elseif ($newStatus === Visit::STATUS_COMPLETED && $visit->completed_at === null) {
-            $updates['completed_at'] = now();
-        } elseif ($newStatus === Visit::STATUS_CANCELLED && $visit->cancelled_at === null) {
-            $updates['cancelled_at'] = now();
-        }
-
-        $visit->forceFill($updates)->save();
-
-        if ($visit->careRequest) {
-            $crUpdates = ['status' => $newStatus];
-            if ($newStatus === Visit::STATUS_CANCELLED) {
-                $crUpdates['cancelled_at'] = now();
+            // Repeated taps or retried requests must not notify the patient twice.
+            if ($locked->status === $newStatus) {
+                return 'unchanged';
             }
-            $visit->careRequest->forceFill($crUpdates)->save();
+
+            if (! $locked->canTransitionTo($newStatus)) {
+                return 'invalid';
+            }
+
+            $timestampColumn = match ($newStatus) {
+                Visit::STATUS_IN_PROGRESS => 'started_at',
+                Visit::STATUS_COMPLETED => 'completed_at',
+                default => 'cancelled_at',
+            };
+            $locked->forceFill([
+                'status' => $newStatus,
+                $timestampColumn => now(),
+            ])->save();
+
+            if ($locked->careRequest) {
+                $crUpdates = ['status' => $newStatus];
+                if ($newStatus === Visit::STATUS_CANCELLED) {
+                    $crUpdates['cancelled_at'] = now();
+                }
+                $locked->careRequest->forceFill($crUpdates)->save();
+            }
+
+            return 'updated';
+        });
+
+        $visit->refresh();
+
+        if ($outcome === 'invalid') {
+            return response()->json([
+                'message' => match ($visit->status) {
+                    Visit::STATUS_IN_PROGRESS => 'Une visite en cours ne peut pas être annulée. Veuillez la terminer.',
+                    Visit::STATUS_SCHEDULED => 'Veuillez démarrer la visite avant de la terminer.',
+                    default => 'Cette visite est clôturée. Son statut ne peut plus être modifié.',
+                },
+            ], 422);
         }
 
         $visit->load([
@@ -289,6 +313,44 @@ class ProfessionalVisitController extends Controller
                 ->where('sender_id', '!=', $user->id)
                 ->whereNull('read_at'),
         ]);
+
+        try {
+            $serviceName = $visit->service?->name ?? 'Soin à domicile';
+            [$notifType, $notifTitle, $notifBody] = match ($newStatus) {
+                Visit::STATUS_IN_PROGRESS => [
+                    AppNotification::TYPE_VISIT_STARTED,
+                    'Visite démarrée',
+                    "Votre professionnel a démarré la visite pour {$serviceName}.",
+                ],
+                Visit::STATUS_COMPLETED => [
+                    AppNotification::TYPE_VISIT_COMPLETED,
+                    'Visite terminée',
+                    "Votre visite pour {$serviceName} est terminée. Partagez votre avis !",
+                ],
+                Visit::STATUS_CANCELLED => [
+                    AppNotification::TYPE_VISIT_CANCELLED,
+                    'Visite annulée',
+                    "Votre visite pour {$serviceName} a été annulée par le professionnel.",
+                ],
+                default => [null, null, null],
+            };
+
+            if ($outcome === 'updated' && $notifType !== null && $visit->patient_id) {
+                app(NotificationService::class)->notify(
+                    (int) $visit->patient_id,
+                    $notifType,
+                    $notifTitle,
+                    $notifBody,
+                    [
+                        'visit_id' => $visit->id,
+                        'care_request_id' => $visit->care_request_id,
+                        'service_name' => $serviceName,
+                    ],
+                );
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         return response()->json([
             'message' => 'Statut de la visite mis à jour avec succès.',

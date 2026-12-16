@@ -103,6 +103,20 @@ class Visit extends Model
         return $this->hasMany(VisitReview::class);
     }
 
+    /**
+     * Visits move forward only: scheduled -> in progress -> completed, or scheduled -> cancelled.
+     */
+    public function canTransitionTo(string $status): bool
+    {
+        $allowed = match ($this->status) {
+            self::STATUS_SCHEDULED => [self::STATUS_IN_PROGRESS, self::STATUS_CANCELLED],
+            self::STATUS_IN_PROGRESS => [self::STATUS_COMPLETED],
+            default => [],
+        };
+
+        return in_array($status, $allowed, true);
+    }
+
     public function isClosed(): bool
     {
         return in_array($this->status, [
