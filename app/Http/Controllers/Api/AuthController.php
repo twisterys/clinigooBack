@@ -27,6 +27,13 @@ class AuthController extends Controller
      */
     public function register(Request $request): JsonResponse
     {
+        if ($request->filled('email')) {
+            $request->merge(['email' => mb_strtolower(trim((string) $request->input('email')))]);
+        }
+        if ($request->filled('profile_email')) {
+            $request->merge(['profile_email' => mb_strtolower(trim((string) $request->input('profile_email')))]);
+        }
+
         $validated = $request->validate([
             'email' => ['required', 'email', 'unique:users,email'],
             'password' => ['required', 'min:8'],
@@ -187,18 +194,19 @@ class AuthController extends Controller
             'password' => ['required'],
         ]);
 
-        if (! $token = Auth::guard('api')->attempt($credentials)) {
+        $email = mb_strtolower(trim((string) $credentials['email']));
+
+        /** @var User|null $user */
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+
+        if (! $user || ! Hash::check((string) $credentials['password'], (string) $user->password)) {
             return response()->json([
                 'message' => 'Identifiants incorrects. Veuillez vérifier votre adresse email et votre mot de passe.',
                 'error' => 'Identifiants incorrects. Veuillez vérifier votre adresse email et votre mot de passe.',
             ], 401);
         }
 
-        /** @var User|null $user */
-        $user = Auth::guard('api')->user();
-        if ($user && $user->isProfessional() && ! $user->hasVerifiedEmail()) {
-            Auth::guard('api')->logout();
-
+        if ($user->isProfessional() && ! $user->hasVerifiedEmail()) {
             $profile = $user->professionalProfile()->with('profession')->first();
             $otpCode = $user->generateEmailVerificationCode(15);
             $verificationUrl = ProfessionalRegisteredMail::buildVerificationUrl($user, 15);
@@ -222,6 +230,8 @@ class AuthController extends Controller
                 'email' => $user->email,
             ], 403);
         }
+
+        $token = Auth::guard('api')->login($user);
 
         return $this->respondWithToken((string) $token);
     }

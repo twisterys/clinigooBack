@@ -48,10 +48,15 @@ class CareRequestController extends Controller
             ], 409);
         }
 
+        $rawDocuments = $request->file('documents', []);
+        $documents = is_array($rawDocuments)
+            ? $rawDocuments
+            : ($rawDocuments ? [$rawDocuments] : []);
+
         $careRequest = $this->careRequestService->store(
             auth()->id(),
             $request->validated(),
-            $request->file('documents', []),
+            $documents,
         );
 
         try {

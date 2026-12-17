@@ -161,6 +161,17 @@ class CareRequestStoreRequest extends FormRequest
                         );
                 }
             }
+
+            $rawDocs = $this->file('documents', []);
+            $docs = is_array($rawDocs) ? $rawDocs : ($rawDocs ? [$rawDocs] : []);
+            foreach ($docs as $idx => $file) {
+                if ($file instanceof \Illuminate\Http\UploadedFile && ! $file->isValid()) {
+                    $msg = in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+                        ? 'Le fichier joint est trop volumineux. Veuillez choisir un fichier plus léger.'
+                        : 'Impossible de téléverser le fichier joint. Veuillez réessayer.';
+                    $validator->errors()->add("documents.{$idx}", $msg);
+                }
+            }
         });
     }
 }
