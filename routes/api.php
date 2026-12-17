@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\Client\CareRequestController;
 use App\Http\Controllers\Api\Client\ProfessionController as ClientProfessionController;
 use App\Http\Controllers\Api\Client\ProfessionDocumentController as ClientProfessionDocumentController;
 use App\Http\Controllers\Api\Client\ServiceController as ClientServiceController;
+use App\Http\Controllers\Api\DeviceTokenController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\ProfessionalCareRequestController;
 use App\Http\Controllers\Api\ProfessionalController;
@@ -266,6 +267,10 @@ Route::middleware('auth:api')->group(function () {
     Route::post('notifications/read-all', [NotificationController::class, 'markAllRead']);
     Route::patch('notifications/{notification}', [NotificationController::class, 'markRead']);
     Route::post('notifications/{notification}/read', [NotificationController::class, 'markRead']);
+
+    // Push notifications (Firebase Cloud Messaging) device registration
+    Route::post('device-tokens', [DeviceTokenController::class, 'store']);
+    Route::delete('device-tokens', [DeviceTokenController::class, 'destroy']);
 
     // Real-time Broadcasting (Laravel Reverb) for JWT-authenticated mobile clients
     Route::post('broadcasting/auth', function (Request $request) {

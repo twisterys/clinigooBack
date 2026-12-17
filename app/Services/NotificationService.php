@@ -4,8 +4,10 @@ namespace App\Services;
 
 use App\Enums\ProfessionalStatus;
 use App\Events\AppNotificationCreated;
+use App\Jobs\SendPushNotification;
 use App\Models\AppNotification;
 use App\Models\CareRequest;
+use App\Models\DeviceToken;
 use App\Models\ProfessionalProfile;
 use Illuminate\Support\Facades\DB;
 
@@ -32,6 +34,7 @@ class NotificationService
         ]);
 
         $this->broadcastQuietly($notification);
+        $this->pushQuietly($notification);
 
         return $notification;
     }
@@ -68,6 +71,7 @@ class NotificationService
                 'data' => empty($data) ? null : $data,
             ]);
             $this->broadcastQuietly($notification);
+            $this->pushQuietly($notification);
         }
     }
 
@@ -79,6 +83,22 @@ class NotificationService
             }
         } catch (\Throwable $e) {
             // Never fail the primary API request if the broadcast cannot be queued.
+            report($e);
+        }
+    }
+
+    protected function pushQuietly(AppNotification $notification): void
+    {
+        if (! FcmClient::isConfigured()) {
+            return;
+        }
+
+        try {
+            DeviceToken::where('user_id', $notification->user_id)
+                ->get()
+                ->each(fn (DeviceToken $deviceToken) => SendPushNotification::dispatch($notification, $deviceToken));
+        } catch (\Throwable $e) {
+            // Never fail the primary API request if the push cannot be queued.
             report($e);
         }
     }
