@@ -111,6 +111,7 @@ Route::group([
     Route::match(['put', 'post'], 'profile', [ProfessionalController::class, 'updateProfile']);
     Route::match(['put', 'post'], 'sensitive-info', [ProfessionalController::class, 'updateSensitiveInfo']);
     Route::put('availability', [ProfessionalController::class, 'updateAvailability']);
+    Route::put('location', [ProfessionalController::class, 'updateLocation']);
     Route::post('documents', [ProfessionalController::class, 'uploadDocument']);
     Route::get('documents/{document}/download', [ProfessionalController::class, 'downloadDocument']);
     Route::post('submit', [ProfessionalController::class, 'submit']);

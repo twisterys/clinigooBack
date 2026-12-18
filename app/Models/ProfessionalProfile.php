@@ -33,6 +33,10 @@ use Illuminate\Support\Facades\Storage;
  * @property bool $is_available
  * @property Carbon|null $submitted_at
  * @property Carbon|null $validated_at
+ * @property float|null $last_latitude
+ * @property float|null $last_longitude
+ * @property float|null $last_location_accuracy
+ * @property Carbon|null $last_location_at
  * @property int|null $validated_by
  * @property array<string, mixed>|null $pending_data
  * @property Carbon|null $created_at
@@ -78,6 +82,10 @@ class ProfessionalProfile extends Model
         'submitted_at',
         'validated_at',
         'validated_by',
+        'last_latitude',
+        'last_longitude',
+        'last_location_accuracy',
+        'last_location_at',
         'pending_data',
         // Also allow aliases on mass assignment
         'firstName',
@@ -121,6 +129,10 @@ class ProfessionalProfile extends Model
             'subscription_expires_at' => 'datetime',
             'birthday' => 'date',
             'pending_data' => 'array',
+            'last_latitude' => 'float',
+            'last_longitude' => 'float',
+            'last_location_accuracy' => 'float',
+            'last_location_at' => 'datetime',
         ];
     }
 

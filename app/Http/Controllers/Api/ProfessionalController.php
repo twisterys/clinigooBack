@@ -510,6 +510,39 @@ class ProfessionalController extends Controller
     }
 
     /**
+     * Save the professional's last known device location.
+     *
+     * This is operational data reported by the mobile app (not a profile
+     * edit), so it is written directly without the review flow and stamped
+     * with server time.
+     */
+    public function updateLocation(Request $request): JsonResponse
+    {
+        $profile = $this->getAuthenticatedProfile();
+
+        $validated = $request->validate([
+            'latitude' => ['required', 'numeric', 'between:-90,90'],
+            'longitude' => ['required', 'numeric', 'between:-180,180'],
+            'accuracy' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $profile->forceFill([
+            'last_latitude' => (float) $validated['latitude'],
+            'last_longitude' => (float) $validated['longitude'],
+            'last_location_accuracy' => isset($validated['accuracy']) ? (float) $validated['accuracy'] : null,
+            'last_location_at' => now(),
+        ])->save();
+
+        return response()->json([
+            'message' => 'Position enregistrée.',
+            'last_latitude' => $profile->last_latitude,
+            'last_longitude' => $profile->last_longitude,
+            'last_location_accuracy' => $profile->last_location_accuracy,
+            'last_location_at' => $profile->last_location_at?->toIso8601String(),
+        ]);
+    }
+
+    /**
      * Upload or replace a document.
      */
     public function uploadDocument(Request $request): JsonResponse
