@@ -50,3 +50,34 @@ test('user can logout via api', function () {
         ->getJson('/api/auth/me')
         ->assertStatus(401);
 });
+
+test('user can refresh an expired token within refresh_ttl', function () {
+    $user = User::factory()->create();
+    auth('api')->factory()->setTTL(1);
+    $token = auth('api')->login($user);
+    auth('api')->forgetUser();
+
+    // Travel past access TTL (1 min) while still inside refresh TTL
+    $this->travel(5)->minutes();
+
+    $this->withHeader('Authorization', 'Bearer '.$token)
+        ->getJson('/api/auth/me')
+        ->assertStatus(401);
+
+    $refreshResponse = $this->withHeader('Authorization', 'Bearer '.$token)
+        ->postJson('/api/auth/refresh')
+        ->assertOk()
+        ->assertJsonStructure(['access_token', 'token_type', 'expires_in']);
+
+    $newToken = $refreshResponse->json('access_token');
+    auth('api')->forgetUser()->unsetToken();
+
+    $this->withHeader('Authorization', 'Bearer '.$newToken)
+        ->getJson('/api/auth/me')
+        ->assertOk()
+        ->assertJson(['email' => $user->email]);
+});
+
+test('refresh returns 401 when no token is provided', function () {
+    $this->postJson('/api/auth/refresh')->assertStatus(401);
+});

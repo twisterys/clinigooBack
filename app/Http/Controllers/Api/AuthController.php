@@ -10,6 +10,7 @@ use App\Models\PatientProfile;
 use App\Models\Profession;
 use App\Models\ProfessionalProfile;
 use App\Models\User;
+use App\Models\Visit;
 use App\Services\IdentityUniquenessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -253,8 +254,8 @@ class AuthController extends Controller
             ]);
             $user->setAttribute('email_verified', (bool) $user->hasVerifiedEmail());
             if ($user->isProfessional()) {
-                $activeVisitId = \App\Models\Visit::where('professional_id', $user->id)
-                    ->where('status', \App\Models\Visit::STATUS_IN_PROGRESS)
+                $activeVisitId = Visit::where('professional_id', $user->id)
+                    ->where('status', Visit::STATUS_IN_PROGRESS)
                     ->value('id');
                 $user->setAttribute('active_in_progress_visit_id', $activeVisitId);
             }
@@ -278,10 +279,17 @@ class AuthController extends Controller
      */
     public function refresh(): JsonResponse
     {
-        /** @var string $token */
-        $token = Auth::guard('api')->refresh();
+        try {
+            /** @var string $token */
+            $token = Auth::guard('api')->refresh();
 
-        return $this->respondWithToken($token);
+            return $this->respondWithToken($token);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'error' => 'Session expirée ou token invalide.',
+                'message' => $e->getMessage(),
+            ], 401);
+        }
     }
 
     /**
