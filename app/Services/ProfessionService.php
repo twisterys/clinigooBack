@@ -20,7 +20,9 @@ class ProfessionService
     {
         $professions = $this->getAll($filters);
 
-        return DataTables::of($professions)->make(true);
+        return DataTables::of($professions)
+            ->escapeColumns([])
+            ->make(true);
     }
 
     /**

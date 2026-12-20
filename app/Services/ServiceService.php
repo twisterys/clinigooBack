@@ -32,6 +32,7 @@ class ServiceService
         }
 
         return DataTables::of($query)
+            ->escapeColumns([])
             ->filter(function ($query) use ($filters) {
                 if (! empty($filters['search'])) {
                     $search = $filters['search'];
