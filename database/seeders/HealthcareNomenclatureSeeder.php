@@ -53,6 +53,8 @@ class HealthcareNomenclatureSeeder extends Seeder
                     'description' => "Praticien habilité aux actes de {$profEnum->label()} à domicile.",
                     'icon' => $profEnum->icon(),
                     'is_active' => true,
+                    'normal_escalation_minutes' => Profession::DEFAULT_NORMAL_ESCALATION_MINUTES,
+                    'urgent_escalation_minutes' => Profession::DEFAULT_URGENT_ESCALATION_MINUTES,
                 ]
             );
 

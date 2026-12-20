@@ -61,7 +61,7 @@ Route::group([
     Route::post('login', [AuthController::class, 'login']);
     Route::post('register', [AuthController::class, 'register']);
     Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:api');
-    Route::post('refresh', [AuthController::class, 'refresh'])->middleware('auth:api');
+    Route::post('refresh', [AuthController::class, 'refresh']);
     Route::get('me', [AuthController::class, 'me'])->middleware('auth:api');
     Route::put('password', [AuthController::class, 'updatePassword'])->middleware('auth:api');
     Route::put('preferences', [AuthController::class, 'updatePreferences'])->middleware('auth:api');
@@ -193,6 +193,7 @@ Route::group([
     Route::get('professions/{profession}', [AdminProfessionController::class, 'show']);
     Route::put('professions/{profession}', [AdminProfessionController::class, 'update']);
     Route::put('professions/{profession}/documents', [AdminProfessionController::class, 'updateDocuments']);
+    Route::put('professions/{profession}/escalation-delays', [AdminProfessionController::class, 'updateEscalationDelays']);
     Route::delete('professions/{profession}', [AdminProfessionController::class, 'destroy']);
 
     // Cities (Villes)

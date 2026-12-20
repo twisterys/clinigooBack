@@ -92,6 +92,10 @@ class CareRequestController extends Controller
             'unread_messages_count',
             (int) ($careRequest->visit?->unread_messages_count ?? 0),
         );
+        $careRequest->setAttribute(
+            'search_status',
+            $this->notificationService->getSearchStatusForCareRequest($careRequest),
+        );
 
         return response()->json($careRequest);
     }

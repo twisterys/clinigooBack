@@ -33,6 +33,10 @@ class ProfessionController extends Controller
 
     public function update(Request $request, Profession|int|string $profession): JsonResponse
     {
+        if ($request->hasAny(['normal_escalation_minutes', 'urgent_escalation_minutes'])) {
+            return $this->updateEscalationDelays($request, $profession);
+        }
+
         if ($request->has('documents')) {
             $enum = $this->professionService->resolveEnum($profession);
             if ($enum === null) {
@@ -45,8 +49,38 @@ class ProfessionController extends Controller
         }
 
         return response()->json([
-            'message' => 'Les 6 professions de santé sont désormais figées. Seules les exigences documentaires peuvent être configurées.',
+            'message' => 'Les 6 professions de santé sont désormais figées. Seules les exigences documentaires et les délais d\'escalade peuvent être configurés.',
         ], 403);
+    }
+
+    public function updateEscalationDelays(Request $request, Profession|int|string $profession): JsonResponse
+    {
+        $enum = $this->professionService->resolveEnum($profession);
+        if ($enum === null) {
+            abort(404, 'Profession introuvable.');
+        }
+
+        $validated = $request->validate([
+            'normal_escalation_minutes' => ['required', 'integer', 'min:1', 'max:120'],
+            'urgent_escalation_minutes' => ['required', 'integer', 'min:1', 'max:120'],
+        ], [
+            'normal_escalation_minutes.required' => 'Le délai normal est obligatoire.',
+            'normal_escalation_minutes.integer' => 'Le délai normal doit être un nombre entier de minutes.',
+            'normal_escalation_minutes.min' => 'Le délai normal doit être d\'au moins 1 minute.',
+            'normal_escalation_minutes.max' => 'Le délai normal ne peut pas dépasser 120 minutes.',
+            'urgent_escalation_minutes.required' => 'Le délai urgent est obligatoire.',
+            'urgent_escalation_minutes.integer' => 'Le délai urgent doit être un nombre entier de minutes.',
+            'urgent_escalation_minutes.min' => 'Le délai urgent doit être d\'au moins 1 minute.',
+            'urgent_escalation_minutes.max' => 'Le délai urgent ne peut pas dépasser 120 minutes.',
+        ]);
+
+        return response()->json(
+            $this->professionService->updateEscalationDelaysForEnum(
+                $enum,
+                (int) $validated['normal_escalation_minutes'],
+                (int) $validated['urgent_escalation_minutes'],
+            )
+        );
     }
 
     public function updateDocuments(Request $request, Profession|int|string $profession): JsonResponse

@@ -160,6 +160,38 @@ class ProfessionService
     }
 
     /**
+     * Update perimeter escalation delays (in minutes) for an enum-defined profession.
+     *
+     * @return array<string, mixed>
+     */
+    public function updateEscalationDelaysForEnum(
+        HealthcareProfession $enum,
+        int $normalMinutes,
+        int $urgentMinutes,
+    ): array {
+        $dbProfession = Profession::firstOrCreate(
+            ['slug' => $enum->value],
+            [
+                'name' => $enum->label(),
+                'description' => $enum->category()->description(),
+                'icon' => $enum->icon(),
+                'is_active' => true,
+                'normal_escalation_minutes' => Profession::DEFAULT_NORMAL_ESCALATION_MINUTES,
+                'urgent_escalation_minutes' => Profession::DEFAULT_URGENT_ESCALATION_MINUTES,
+            ]
+        );
+
+        $dbProfession->update([
+            'normal_escalation_minutes' => $normalMinutes,
+            'urgent_escalation_minutes' => $urgentMinutes,
+        ]);
+
+        $dbProfession->load(['services', 'documents']);
+
+        return $this->formatEnumProfession($enum, $dbProfession);
+    }
+
+    /**
      * Format a HealthcareProfession enum case for API responses.
      *
      * @return array<string, mixed>
@@ -202,6 +234,8 @@ class ProfessionService
                 'name' => $enum->category()->label(),
             ],
             'is_active' => true,
+            'normal_escalation_minutes' => (int) ($dbProfession?->normal_escalation_minutes ?? Profession::DEFAULT_NORMAL_ESCALATION_MINUTES),
+            'urgent_escalation_minutes' => (int) ($dbProfession?->urgent_escalation_minutes ?? Profession::DEFAULT_URGENT_ESCALATION_MINUTES),
             'catalog_services' => $enum->catalogServices(),
             'services' => $services,
             'documents' => $documents,

@@ -16,6 +16,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $slug
  * @property string|null $icon
  * @property bool $is_active
+ * @property int $normal_escalation_minutes
+ * @property int $urgent_escalation_minutes
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Collection<int, Service> $services
@@ -25,6 +27,10 @@ class Profession extends Model
 {
     /** @use HasFactory<ProfessionFactory> */
     use HasFactory;
+
+    public const DEFAULT_NORMAL_ESCALATION_MINUTES = 5;
+
+    public const DEFAULT_URGENT_ESCALATION_MINUTES = 2;
 
     protected $table = 'professions';
 
@@ -37,6 +43,8 @@ class Profession extends Model
         'slug',
         'icon',
         'is_active',
+        'normal_escalation_minutes',
+        'urgent_escalation_minutes',
     ];
 
     /**
@@ -47,6 +55,8 @@ class Profession extends Model
         return [
             'id' => 'integer',
             'is_active' => 'boolean',
+            'normal_escalation_minutes' => 'integer',
+            'urgent_escalation_minutes' => 'integer',
         ];
     }
 

@@ -28,6 +28,8 @@ class AppNotification extends Model
 
     public const TYPE_CARE_REQUEST_CANCELLED = 'care_request_cancelled';
 
+    public const TYPE_CARE_REQUEST_NO_OFFERS = 'care_request_no_offers';
+
     public const TYPE_VISIT_STARTED = 'visit_started';
 
     public const TYPE_VISIT_COMPLETED = 'visit_completed';

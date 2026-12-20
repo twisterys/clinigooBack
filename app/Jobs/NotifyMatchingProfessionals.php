@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\CareRequest;
+use App\Models\CareRequestOffer;
 use App\Services\NotificationService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -16,7 +17,10 @@ class NotifyMatchingProfessionals implements ShouldQueue
     /** @var array<int, int> */
     public array $backoff = [5, 30];
 
-    public function __construct(public int $careRequestId) {}
+    public function __construct(
+        public int $careRequestId,
+        public int $tierIndex = 0,
+    ) {}
 
     public function handle(NotificationService $notificationService): void
     {
@@ -30,6 +34,32 @@ class NotifyMatchingProfessionals implements ShouldQueue
             return;
         }
 
-        $notificationService->notifyMatchingProfessionalsForCareRequest($careRequest);
+        $hasActiveOffer = $careRequest->offers()
+            ->whereIn('status', [
+                CareRequestOffer::STATUS_PENDING,
+                CareRequestOffer::STATUS_ACCEPTED,
+            ])
+            ->exists();
+
+        if ($hasActiveOffer) {
+            return;
+        }
+
+        if ($this->tierIndex >= NotificationService::POST_CITY_CHECK_TIER_INDEX) {
+            $notificationService->notifyClientNoOffersForCareRequest($careRequest);
+
+            return;
+        }
+
+        $nextTierIndex = $notificationService->notifyMatchingProfessionalsForCareRequest(
+            $careRequest,
+            $this->tierIndex,
+        );
+
+        if ($nextTierIndex !== null) {
+            $delayMinutes = $notificationService->escalationDelayMinutesForCareRequest($careRequest);
+            self::dispatch($careRequest->id, $nextTierIndex)
+                ->delay(now()->addMinutes($delayMinutes));
+        }
     }
 }

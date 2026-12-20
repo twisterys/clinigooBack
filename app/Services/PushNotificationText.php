@@ -61,6 +61,11 @@ class PushNotificationText
             'ar' => 'تم إلغاء الطلب',
             'en' => 'Request cancelled',
         ],
+        AppNotification::TYPE_CARE_REQUEST_NO_OFFERS => [
+            'fr' => 'Aucune offre reçue pour le moment',
+            'ar' => 'لم يتم تلقي أي عرض بعد',
+            'en' => 'No offers received yet',
+        ],
         AppNotification::TYPE_VISIT_STARTED => [
             'fr' => 'La visite a commencé',
             'ar' => 'بدأت الزيارة',
