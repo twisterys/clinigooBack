@@ -42,3 +42,6 @@ yarn-error.log
 /boost.json
 /opencode.json
 /opencode.jsonc
+CLINIGOO-AUDIT.md
+production-steps.md
+DEPLOYMENT.md
