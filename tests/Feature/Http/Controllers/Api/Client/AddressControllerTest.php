@@ -124,4 +124,21 @@ final class AddressControllerTest extends TestCase
         $response->assertOk();
         $this->assertModelMissing($address);
     }
+
+    #[Test]
+    public function another_users_address_cannot_be_read_changed_or_deleted(): void
+    {
+        $address = Address::factory()->create(['user_id' => User::factory()->create()->id]);
+        $original = $address->fresh()->getAttributes();
+
+        $this->getJson(route('addresses.show', $address))->assertForbidden();
+        $this->putJson(route('addresses.update', $address), [
+            'label' => 'Work',
+            'address_line' => '456 Business Ave',
+            'city' => 'Tanger',
+        ])->assertForbidden();
+        $this->deleteJson(route('addresses.destroy', $address))->assertForbidden();
+
+        $this->assertSame($original, $address->fresh()->getAttributes());
+    }
 }

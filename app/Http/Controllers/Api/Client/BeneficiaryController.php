@@ -33,11 +33,19 @@ class BeneficiaryController extends Controller
 
     public function show(Request $request, Beneficiary $beneficiary): JsonResponse
     {
+        if ($beneficiary->user_id !== auth()->id()) {
+            return response()->json(['message' => 'Accès refusé à ce bénéficiaire.'], 403);
+        }
+
         return response()->json($beneficiary);
     }
 
     public function update(BeneficiaryUpdateRequest $request, Beneficiary $beneficiary): JsonResponse
     {
+        if ($beneficiary->user_id !== auth()->id()) {
+            return response()->json(['message' => 'Accès refusé à ce bénéficiaire.'], 403);
+        }
+
         $beneficiary = $this->beneficiaryService->update($beneficiary, $request->validated());
 
         return response()->json($beneficiary);
@@ -45,6 +53,10 @@ class BeneficiaryController extends Controller
 
     public function destroy(Request $request, Beneficiary $beneficiary): JsonResponse
     {
+        if ($beneficiary->user_id !== auth()->id()) {
+            return response()->json(['message' => 'Accès refusé à ce bénéficiaire.'], 403);
+        }
+
         $this->beneficiaryService->delete($beneficiary);
 
         return response()->json(['message' => 'Deleted successfully']);

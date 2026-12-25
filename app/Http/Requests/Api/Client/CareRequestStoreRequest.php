@@ -3,7 +3,9 @@
 namespace App\Http\Requests\Api\Client;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class CareRequestStoreRequest extends FormRequest
 {
@@ -79,9 +81,9 @@ class CareRequestStoreRequest extends FormRequest
             'beneficiary_id' => [
                 'required',
                 'integer',
-                'exists:beneficiaries,id',
+                Rule::exists('beneficiaries', 'id')->where('user_id', auth()->id()),
             ],
-            'address_id' => ['nullable', 'integer', 'exists:addresses,id'],
+            'address_id' => ['nullable', 'integer', Rule::exists('addresses', 'id')->where('user_id', auth()->id())],
             'address' => ['nullable', 'array'],
             'address.latitude' => ['required_with:address'],
             'address.longitude' => ['required_with:address'],
@@ -165,7 +167,7 @@ class CareRequestStoreRequest extends FormRequest
             $rawDocs = $this->file('documents', []);
             $docs = is_array($rawDocs) ? $rawDocs : ($rawDocs ? [$rawDocs] : []);
             foreach ($docs as $idx => $file) {
-                if ($file instanceof \Illuminate\Http\UploadedFile && ! $file->isValid()) {
+                if ($file instanceof UploadedFile && ! $file->isValid()) {
                     $msg = in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
                         ? 'Le fichier joint est trop volumineux. Veuillez choisir un fichier plus léger.'
                         : 'Impossible de téléverser le fichier joint. Veuillez réessayer.';

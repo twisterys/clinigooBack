@@ -55,6 +55,7 @@ final class CareRequestControllerTest extends TestCase
     public function store_saves_care_request_with_full_payload(): void
     {
         Storage::fake('public');
+        Storage::fake('local');
 
         $beneficiary = Beneficiary::factory()->create(['user_id' => $this->user->id]);
         $service = Service::factory()->create();
@@ -186,5 +187,36 @@ final class CareRequestControllerTest extends TestCase
 
         $response->assertOk();
         $response->assertJsonPath('id', $careRequest->id);
+    }
+
+    #[Test]
+    public function another_users_care_request_cannot_be_read(): void
+    {
+        $careRequest = CareRequest::factory()->create(['user_id' => User::factory()->create()->id]);
+
+        $this->getJson(route('care-requests.show', $careRequest))->assertForbidden();
+    }
+
+    #[Test]
+    public function care_requests_cannot_use_another_users_beneficiary_or_address(): void
+    {
+        $otherUser = User::factory()->create();
+        $foreignIds = [
+            'beneficiary_id' => Beneficiary::factory()->create(['user_id' => $otherUser->id])->id,
+            'address_id' => Address::factory()->create(['user_id' => $otherUser->id])->id,
+        ];
+
+        $this->postJson(route('care-requests.store'), [
+            ...$foreignIds,
+            'service_id' => Service::factory()->create()->id,
+            'urgent' => true,
+            'gender' => 'all',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['beneficiary_id', 'address_id']);
+
+        $careRequest = CareRequest::factory()->create(['user_id' => $this->user->id]);
+
+        $this->putJson(route('care-requests.update', $careRequest), $foreignIds)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['beneficiary_id', 'address_id']);
     }
 }

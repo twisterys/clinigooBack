@@ -38,8 +38,8 @@ class AuthController extends Controller
         $validated = $request->validate([
             'email' => ['required', 'email', 'unique:users,email'],
             'password' => ['required', 'min:8'],
-            'role' => ['nullable', 'string', Rule::in(UserType::values())],
-            'type' => ['nullable', 'string', Rule::in(UserType::values())],
+            'role' => ['nullable', 'string', Rule::in(UserType::publicValues())],
+            'type' => ['nullable', 'string', Rule::in(UserType::publicValues())],
             'profession' => ['nullable'],
 
             'first_name' => ['nullable', 'string'],

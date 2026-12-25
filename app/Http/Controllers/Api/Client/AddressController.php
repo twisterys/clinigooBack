@@ -37,11 +37,19 @@ class AddressController extends Controller
 
     public function show(Request $request, Address $address): JsonResponse
     {
+        if ($address->user_id !== auth()->id()) {
+            return response()->json(['message' => 'Accès refusé à cette adresse.'], 403);
+        }
+
         return response()->json($address);
     }
 
     public function update(AddressUpdateRequest $request, Address $address): JsonResponse
     {
+        if ($address->user_id !== auth()->id()) {
+            return response()->json(['message' => 'Accès refusé à cette adresse.'], 403);
+        }
+
         $address = $this->addressService->update($address, $request->validated());
 
         return response()->json([
@@ -53,6 +61,10 @@ class AddressController extends Controller
 
     public function destroy(Request $request, Address $address): JsonResponse
     {
+        if ($address->user_id !== auth()->id()) {
+            return response()->json(['message' => 'Accès refusé à cette adresse.'], 403);
+        }
+
         $this->addressService->delete($address);
 
         return response()->json(['message' => 'Deleted successfully']);

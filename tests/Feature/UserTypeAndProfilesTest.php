@@ -255,3 +255,13 @@ test('authenticated professional can get and update their professional profile',
         ->and($user->professionalProfile->last_name)->toBe('House MD')
         ->and($user->professionalProfile->id_number)->toBe('DOC-007');
 });
+
+test('registration api refuses the admin type', function (string $field) {
+    $this->postJson('/api/auth/register', [
+        'email' => 'intruder@clinigoo.test',
+        'password' => 'secret1234',
+        $field => 'admin',
+    ])->assertUnprocessable()->assertJsonValidationErrors([$field]);
+
+    $this->assertDatabaseMissing('users', ['email' => 'intruder@clinigoo.test']);
+})->with(['type', 'role']);

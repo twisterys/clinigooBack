@@ -74,6 +74,14 @@ class CareRequestController extends Controller
         CareRequest $careRequest,
     ): JsonResponse {
         $viewerId = auth()->id();
+
+        if ($careRequest->user_id !== $viewerId) {
+            return response()->json(
+                ['message' => 'Accès refusé à cette demande.'],
+                403,
+            );
+        }
+
         $careRequest->load([
             'documents',
             'service',

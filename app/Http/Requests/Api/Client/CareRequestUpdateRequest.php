@@ -4,6 +4,7 @@ namespace App\Http\Requests\Api\Client;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class CareRequestUpdateRequest extends FormRequest
 {
@@ -40,7 +41,7 @@ class CareRequestUpdateRequest extends FormRequest
                 'sometimes',
                 'required',
                 'integer',
-                'exists:beneficiaries,id',
+                Rule::exists('beneficiaries', 'id')->where('user_id', auth()->id()),
             ],
             'service_id' => [
                 'sometimes',
@@ -58,7 +59,7 @@ class CareRequestUpdateRequest extends FormRequest
                 'sometimes',
                 'nullable',
                 'integer',
-                'exists:addresses,id',
+                Rule::exists('addresses', 'id')->where('user_id', auth()->id()),
             ],
             'scheduled_at' => ['sometimes', 'required'],
             'notes' => ['sometimes', 'nullable', 'string'],

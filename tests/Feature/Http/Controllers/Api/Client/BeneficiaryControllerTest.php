@@ -124,4 +124,22 @@ final class BeneficiaryControllerTest extends TestCase
         $response->assertOk();
         $this->assertModelMissing($beneficiary);
     }
+
+    #[Test]
+    public function another_users_beneficiary_cannot_be_read_changed_or_deleted(): void
+    {
+        $beneficiary = Beneficiary::factory()->create(['user_id' => User::factory()->create()->id]);
+        $original = $beneficiary->fresh()->getAttributes();
+
+        $this->getJson(route('beneficiaries.show', $beneficiary))->assertForbidden();
+        $this->putJson(route('beneficiaries.update', $beneficiary), [
+            'first_name' => 'Fatima',
+            'last_name' => 'El Amrani',
+            'relationship' => 'mother',
+            'gender' => 'female',
+        ])->assertForbidden();
+        $this->deleteJson(route('beneficiaries.destroy', $beneficiary))->assertForbidden();
+
+        $this->assertSame($original, $beneficiary->fresh()->getAttributes());
+    }
 }
