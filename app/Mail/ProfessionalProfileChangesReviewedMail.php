@@ -56,7 +56,7 @@ class ProfessionalProfileChangesReviewedMail extends Mailable implements ShouldQ
         $this->professionName = $profile->profession?->name ?? 'Professionnel de santé';
         $this->isApproved = $decision === 'approve';
         $this->rejectionReason = $rejectionReason;
-        $this->portalUrl = rtrim((string) env('FRONTEND_URL', 'http://localhost:3000'), '/').'/login';
+        $this->portalUrl = rtrim((string) config('app.frontend_url'), '/').'/login';
         $this->changedFields = self::labelsFor($pendingChanges);
     }
 

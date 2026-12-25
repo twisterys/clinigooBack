@@ -106,7 +106,7 @@ class ProfessionalRegisteredMail extends Mailable implements ShouldQueue
         $query = [];
         parse_str((string) parse_url($signedBackendUrl, PHP_URL_QUERY), $query);
 
-        $frontendBase = rtrim((string) env('FRONTEND_URL', 'http://localhost:3000'), '/');
+        $frontendBase = rtrim((string) config('app.frontend_url'), '/');
 
         return $frontendBase.'/professional/verify-email?'.http_build_query([
             'id' => $user->id,

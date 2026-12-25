@@ -49,7 +49,7 @@ class ProfessionalDossierReviewedMail extends Mailable implements ShouldQueue
         $this->professionName = $profile->profession?->name ?? 'Professionnel de santé';
         $this->isApproved = $decision === 'validate';
         $this->rejectionReason = $rejectionReason;
-        $this->portalUrl = rtrim((string) env('FRONTEND_URL', 'http://localhost:3000'), '/').'/login';
+        $this->portalUrl = rtrim((string) config('app.frontend_url'), '/').'/login';
     }
 
     public function envelope(): Envelope

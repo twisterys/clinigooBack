@@ -58,7 +58,7 @@ class ProfessionalDocumentReviewedMail extends Mailable implements ShouldQueue
         $this->isApproved = $decision === 'validate';
         $this->rejectionReason = $rejectionReason;
         $this->reuploadAllowed = $reuploadAllowed;
-        $this->portalUrl = rtrim((string) env('FRONTEND_URL', 'http://localhost:3000'), '/').'/login';
+        $this->portalUrl = rtrim((string) config('app.frontend_url'), '/').'/login';
     }
 
     public function envelope(): Envelope
