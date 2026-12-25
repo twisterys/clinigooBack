@@ -25,10 +25,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\View\View;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProfessionalController extends Controller
 {
@@ -308,7 +307,10 @@ class ProfessionalController extends Controller
     }
 
     /**
-     * Public endpoint to view a professional registration status by ID.
+     * View a professional by ID.
+     *
+     * The owner gets the full registration status. Other authenticated users only
+     * see approved professionals, without identity, contact or document data.
      */
     public function publicShow(int|string $id): JsonResponse
     {
@@ -320,30 +322,35 @@ class ProfessionalController extends Controller
             'documents.professionDocument',
         ])->findOrFail($id);
 
+        $isOwner = (int) $profile->user_id === (int) Auth::guard('api')->id();
+        // Pending profile changes do not suspend an already validated professional.
+        $isApproved = in_array($profile->status, [ProfessionalStatus::Validated, ProfessionalStatus::PendingChanges], true);
+        abort_unless($isOwner || $isApproved, 404);
+
         $frontendStatus = match ($profile->status) {
             ProfessionalStatus::Validated => 'approved',
             ProfessionalStatus::PendingChanges => 'changes_pending',
             default => $profile->status->value,
         };
 
-        return response()->json([
+        $professionEnum = $profile->user?->profession;
+
+        $data = [
             'id' => $profile->id,
             'status' => $frontendStatus,
-            'rejection_reason' => $profile->rejection_reason,
             'full_name' => $profile->full_name,
-            'cin' => $profile->id_number,
-            'phone' => $profile->phone,
             'bio' => $profile->bio,
             'avatar' => ProfessionalProfile::resolveAvatarUrl($profile->avatar),
             'avatar_url' => ProfessionalProfile::resolveAvatarUrl($profile->avatar),
-            'email' => $profile->user?->email,
+            'rating' => $profile->rating,
+            'review_count' => $profile->review_count,
             'created_at' => $profile->created_at?->format('d/m/Y'),
             'updated_at' => $profile->updated_at?->format('d/m/Y'),
             'profession' => $profile->profession ? [
                 'id' => $profile->profession->id,
                 'name' => $profile->profession->name,
             ] : ($professionEnum ? [
-                'id' => $professionId ?? $professionEnum->value,
+                'id' => $professionEnum->value,
                 'name' => $professionEnum->label(),
             ] : null),
             'selected_services' => $profile->services->map(fn ($s) => [
@@ -352,6 +359,18 @@ class ProfessionalController extends Controller
                 'description' => $s->description ?? '',
                 'icon' => $s->icon ?? '',
             ])->values()->all(),
+        ];
+
+        if (! $isOwner) {
+            return response()->json($data);
+        }
+
+        return response()->json([
+            ...$data,
+            'rejection_reason' => $profile->rejection_reason,
+            'cin' => $profile->id_number,
+            'phone' => $profile->phone,
+            'email' => $profile->user?->email,
             'submitted_documents' => $profile->documents->map(fn ($d) => [
                 'id' => $d->id,
                 'document_name' => $d->professionDocument?->name ?? 'Document',
@@ -633,22 +652,14 @@ class ProfessionalController extends Controller
     /**
      * Securely download or view uploaded document.
      */
-    public function downloadDocument(int $documentId): BinaryFileResponse
+    public function downloadDocument(int $documentId): StreamedResponse
     {
         $profile = $this->getAuthenticatedProfile();
 
         /** @var ProfessionalDocument $document */
         $document = $profile->documents()->findOrFail($documentId);
 
-        if (! Storage::disk('public')->exists($document->file_path)) {
-            abort(404, 'Fichier introuvable.');
-        }
-
-        $path = Storage::disk('public')->path($document->file_path);
-
-        return response()->file($path, [
-            'Content-Disposition' => 'inline; filename="'.$document->original_name.'"',
-        ]);
+        return $document->fileResponse();
     }
 
     /**
@@ -738,7 +749,7 @@ class ProfessionalController extends Controller
     {
         /** @var User|null $user */
         $user = User::find($id);
-        $loginUrl = rtrim((string) env('FRONTEND_URL', 'http://localhost:3000'), '/').'/login';
+        $loginUrl = rtrim((string) config('app.frontend_url'), '/').'/login';
 
         $hasValidSignature = $request->hasValidRelativeSignature() || $request->hasValidSignature();
 

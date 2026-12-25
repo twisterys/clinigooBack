@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\CareRequestController as AdminCareRequestController;
 use App\Http\Controllers\Admin\CityController as AdminCityController;
+use App\Http\Controllers\Admin\CollaboratorController as AdminCollaboratorController;
 use App\Http\Controllers\Admin\PatientController as AdminPatientController;
 use App\Http\Controllers\Admin\ProfessionalController as AdminProfessionalController;
 use App\Http\Controllers\Admin\ProfessionalSubscriptionController as AdminSubscriptionController;
@@ -19,6 +20,7 @@ use App\Http\Controllers\Api\Client\ProfessionController as ClientProfessionCont
 use App\Http\Controllers\Api\Client\ProfessionDocumentController as ClientProfessionDocumentController;
 use App\Http\Controllers\Api\Client\ServiceController as ClientServiceController;
 use App\Http\Controllers\Api\DeviceTokenController;
+use App\Http\Controllers\Api\DocumentFileController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\ProfessionalCareRequestController;
 use App\Http\Controllers\Api\ProfessionalController;
@@ -54,16 +56,24 @@ Route::get('avatars/{path}', function (string $path) {
     ]);
 })->where('path', '.*');
 
+// Private documents, reachable only through the temporary signed links of the API
+Route::middleware('signed:relative')->prefix('documents')->group(function () {
+    Route::get('professional/{document}', [DocumentFileController::class, 'professional'])
+        ->name('api.documents.professional');
+    Route::get('care-request/{document}', [DocumentFileController::class, 'careRequest'])
+        ->name('api.documents.care-request');
+});
+
 // Auth Routes (Client / General)
 Route::group([
     'prefix' => 'auth',
 ], function () {
-    Route::post('login', [AuthController::class, 'login']);
-    Route::post('register', [AuthController::class, 'register']);
+    Route::post('login', [AuthController::class, 'login'])->middleware('throttle:api-login');
+    Route::post('register', [AuthController::class, 'register'])->middleware('throttle:api-register');
     Route::post('logout', [AuthController::class, 'logout'])->middleware('auth:api');
     Route::post('refresh', [AuthController::class, 'refresh']);
     Route::get('me', [AuthController::class, 'me'])->middleware('auth:api');
-    Route::put('password', [AuthController::class, 'updatePassword'])->middleware('auth:api');
+    Route::put('password', [AuthController::class, 'updatePassword'])->middleware(['auth:api', 'throttle:6,1']);
     Route::put('preferences', [AuthController::class, 'updatePreferences'])->middleware('auth:api');
     Route::get('profile', [AuthController::class, 'profile'])->middleware('auth:api');
     Route::put('profile', [AuthController::class, 'updateProfile'])->middleware('auth:api');
@@ -73,25 +83,25 @@ Route::group([
 Route::group([
     'prefix' => 'admin/auth',
 ], function () {
-    Route::post('login', [AdminAuthController::class, 'login']);
+    Route::post('login', [AdminAuthController::class, 'login'])->middleware('throttle:api-login');
     Route::post('logout', [AdminAuthController::class, 'logout'])->middleware('auth:admin');
     Route::post('refresh', [AdminAuthController::class, 'refresh']);
     Route::get('me', [AdminAuthController::class, 'me'])->middleware('auth:admin');
     Route::get('profile', [AdminAuthController::class, 'profile'])->middleware('auth:admin');
     Route::put('profile', [AdminAuthController::class, 'updateProfile'])->middleware('auth:admin');
-    Route::put('password', [AdminAuthController::class, 'updatePassword'])->middleware('auth:admin');
+    Route::put('password', [AdminAuthController::class, 'updatePassword'])->middleware(['auth:admin', 'throttle:6,1']);
 });
 
 // Public Professional Registration & Status & Uniqueness
-Route::post('public/professionals/check-unique', [ProfessionalController::class, 'checkUniqueness']);
-Route::post('professionals/check-unique', [ProfessionalController::class, 'checkUniqueness']);
-Route::post('public/professionals', [ProfessionalController::class, 'publicRegister']);
-Route::get('public/professionals/{id}', [ProfessionalController::class, 'publicShow']);
-Route::post('professionals', [ProfessionalController::class, 'publicRegister']);
-Route::get('professionals/{id}', [ProfessionalController::class, 'publicShow']);
-Route::post('professional/verify-email', [ProfessionalController::class, 'verifyEmailCode']);
-Route::post('professional/resend-verification', [ProfessionalController::class, 'resendVerificationEmail']);
-Route::post('professional/verification-status', [ProfessionalController::class, 'verificationStatus']);
+Route::post('public/professionals/check-unique', [ProfessionalController::class, 'checkUniqueness'])->middleware('throttle:api-lookup');
+Route::post('professionals/check-unique', [ProfessionalController::class, 'checkUniqueness'])->middleware('throttle:api-lookup');
+Route::post('public/professionals', [ProfessionalController::class, 'publicRegister'])->middleware('throttle:api-register');
+Route::get('public/professionals/{id}', [ProfessionalController::class, 'publicShow'])->middleware('auth:api');
+Route::post('professionals', [ProfessionalController::class, 'publicRegister'])->middleware('throttle:api-register');
+Route::get('professionals/{id}', [ProfessionalController::class, 'publicShow'])->middleware('auth:api');
+Route::post('professional/verify-email', [ProfessionalController::class, 'verifyEmailCode'])->middleware('throttle:api-verify-code');
+Route::post('professional/resend-verification', [ProfessionalController::class, 'resendVerificationEmail'])->middleware('throttle:api-resend-code');
+Route::post('professional/verification-status', [ProfessionalController::class, 'verificationStatus'])->middleware('throttle:api-lookup');
 Route::get('professional/verify-email/{id}/{hash}', [ProfessionalController::class, 'verifyEmailLink'])
     ->name('api.professional.verify-email.link');
 
@@ -161,6 +171,18 @@ Route::group([
     Route::get('{id}', [AdminPatientController::class, 'show']);
     Route::match(['put', 'patch'], '{id}', [AdminPatientController::class, 'update']);
     Route::delete('{id}', [AdminPatientController::class, 'destroy']);
+});
+
+// Admin Collaborators Routes (administrator accounts)
+Route::group([
+    'middleware' => ['auth:admin'],
+    'prefix' => 'admin/collaborators',
+], function () {
+    Route::get('/', [AdminCollaboratorController::class, 'index']);
+    Route::post('/', [AdminCollaboratorController::class, 'store']);
+    Route::get('{id}', [AdminCollaboratorController::class, 'show']);
+    Route::match(['put', 'patch'], '{id}', [AdminCollaboratorController::class, 'update']);
+    Route::delete('{id}', [AdminCollaboratorController::class, 'destroy']);
 });
 
 // Admin Services Routes
