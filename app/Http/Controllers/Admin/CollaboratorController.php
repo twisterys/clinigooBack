@@ -17,14 +17,24 @@ class CollaboratorController extends Controller
      */
     public function index(Request $request): mixed
     {
-        $query = User::where('type', UserType::Admin->value);
+        $sortBy = in_array($request->input('sortBy'), ['name', 'email', 'created_at'], true)
+            ? $request->input('sortBy')
+            : 'id';
+
+        $query = User::where('type', UserType::Admin->value)
+            ->orderBy($sortBy, $request->input('sortDir') === 'desc' ? 'desc' : 'asc');
 
         return DataTables::of($query)
             ->filter(function ($q) use ($request) {
-                if ($search = $request->input('search')) {
+                $search = $request->input('search');
+                if (is_array($search)) {
+                    $search = $search['value'] ?? null;
+                }
+
+                if (! empty($search)) {
                     $q->where(function ($sub) use ($search) {
-                        $sub->where('name', 'like', "%{$search}%")
-                            ->orWhere('email', 'like', "%{$search}%");
+                        $sub->whereLike('name', "%{$search}%")
+                            ->orWhereLike('email', "%{$search}%");
                     });
                 }
             })
@@ -53,8 +63,8 @@ class CollaboratorController extends Controller
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
             'type' => UserType::Admin->value,
-            'email_verified_at' => now(),
         ]);
+        $collaborator->markEmailAsVerified();
 
         return response()->json([
             'message' => 'Collaborateur créé avec succès.',
