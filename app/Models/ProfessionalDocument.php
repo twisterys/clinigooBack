@@ -2,13 +2,13 @@
 
 namespace App\Models;
 
+use App\Concerns\HasPrivateFile;
 use App\Enums\DocumentVerificationStatus;
 use Database\Factories\ProfessionalDocumentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * @property int $id
@@ -32,7 +32,7 @@ use Illuminate\Support\Facades\Storage;
 class ProfessionalDocument extends Model
 {
     /** @use HasFactory<ProfessionalDocumentFactory> */
-    use HasFactory;
+    use HasFactory, HasPrivateFile;
 
     protected $table = 'professional_documents';
 
@@ -87,9 +87,18 @@ class ProfessionalDocument extends Model
         return $this->belongsTo(User::class, 'verified_by');
     }
 
-    public function getUrlAttribute(): string
+    protected function fileRouteName(): string
     {
-        return Storage::disk('public')->url($this->file_path);
+        return 'api.documents.professional';
+    }
+
+    /**
+     * Only the professional concerned and admins see these documents.
+     */
+    public function isViewableBy(User $user): bool
+    {
+        return $user->isAdmin()
+            || $this->professionalProfile()->value('user_id') === $user->id;
     }
 
     public function isValidated(): bool

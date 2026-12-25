@@ -16,6 +16,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Storage::fake('public');
+    Storage::fake('local');
 });
 
 function createHealthcareSetup()
@@ -625,7 +626,8 @@ test('public web registration endpoint creates user, profile, uploads documents,
         ->and($response->json('cin'))->toBe('AB998877')
         ->and($response->json('email'))->toBe('ahmed.benjelloun@clinigoo.ma');
 
-    $statusRes = $this->getJson("/api/public/professionals/{$proId}");
+    $statusRes = $this->withHeader('Authorization', 'Bearer '.$response->json('access_token'))
+        ->getJson("/api/public/professionals/{$proId}");
     $statusRes->assertOk()
         ->assertJsonPath('status', 'pending')
         ->assertJsonPath('full_name', 'Dr. Ahmed Benjelloun')

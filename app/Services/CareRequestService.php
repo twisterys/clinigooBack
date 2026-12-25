@@ -464,7 +464,7 @@ class CareRequestService
     ): void {
         foreach ($documents as $file) {
             if ($file instanceof UploadedFile && $file->isValid()) {
-                $path = $file->store('care_requests/documents', 'public');
+                $path = $file->store('care_requests/documents', 'local');
                 $careRequest->documents()->create([
                     'original_name' => $file->getClientOriginalName(),
                     'file_path' => $path,

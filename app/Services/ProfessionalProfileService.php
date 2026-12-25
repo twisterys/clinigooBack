@@ -551,7 +551,7 @@ class ProfessionalProfileService
             ]);
         }
 
-        $path = $file->store("professional_documents/{$profile->id}", 'public');
+        $path = $file->store("professional_documents/{$profile->id}", 'local');
         if ($path === false) {
             throw ValidationException::withMessages([
                 'file' => ['Impossible d\'enregistrer le fichier sur le serveur. Veuillez réessayer dans quelques instants.'],
@@ -569,8 +569,8 @@ class ProfessionalProfileService
             }
 
             // Delete old file if present
-            if ($existing->file_path && Storage::disk('public')->exists($existing->file_path)) {
-                Storage::disk('public')->delete($existing->file_path);
+            if ($existing->file_path && Storage::disk('local')->exists($existing->file_path)) {
+                Storage::disk('local')->delete($existing->file_path);
             }
 
             $existing->update([

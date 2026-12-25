@@ -93,6 +93,7 @@ class ProfessionalRegistrationFlowTest extends TestCase
     public function test_can_register_and_complete_profile_post_login(): void
     {
         Storage::fake('public');
+        Storage::fake('local');
 
         $email = 'flow.doctor.'.time().rand(100, 999).'@clinigoo.ma';
         $cin = 'BK'.rand(100000, 999999);

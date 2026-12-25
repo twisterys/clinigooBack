@@ -10,8 +10,7 @@ use App\Services\ProfessionalProfileService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProfessionalController extends Controller
 {
@@ -236,20 +235,12 @@ class ProfessionalController extends Controller
     /**
      * Admin download document.
      */
-    public function downloadDocument(int $profileId, int $documentId): BinaryFileResponse
+    public function downloadDocument(int $profileId, int $documentId): StreamedResponse
     {
         $profile = ProfessionalProfile::findOrFail($profileId);
         /** @var ProfessionalDocument $document */
         $document = $profile->documents()->findOrFail($documentId);
 
-        if (! Storage::disk('public')->exists($document->file_path)) {
-            abort(404, 'Fichier introuvable.');
-        }
-
-        $path = Storage::disk('public')->path($document->file_path);
-
-        return response()->file($path, [
-            'Content-Disposition' => 'inline; filename="'.$document->original_name.'"',
-        ]);
+        return $document->fileResponse();
     }
 }

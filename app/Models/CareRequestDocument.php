@@ -2,15 +2,15 @@
 
 namespace App\Models;
 
+use App\Concerns\HasPrivateFile;
 use Database\Factories\CareRequestDocumentFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Facades\Storage;
 
 class CareRequestDocument extends Model
 {
-    use HasFactory;
+    use HasFactory, HasPrivateFile;
 
     protected static function newFactory()
     {
@@ -39,12 +39,19 @@ class CareRequestDocument extends Model
         'url',
     ];
 
-    /**
-     * Get the publicly accessible URL for the document.
-     */
-    public function getUrlAttribute(): string
+    protected function fileRouteName(): string
     {
-        return Storage::disk('public')->url($this->file_path);
+        return 'api.documents.care-request';
+    }
+
+    /**
+     * Patients only see their own attachments; professionals and admins see all.
+     */
+    public function isViewableBy(User $user): bool
+    {
+        return $user->isAdmin()
+            || $user->isProfessional()
+            || $this->careRequest()->value('user_id') === $user->id;
     }
 
     /**
